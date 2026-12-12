@@ -253,6 +253,16 @@ ansible-playbook reset.yml -K
 
 Les formules Homebrew ne sont pas retirées : elles peuvent servir à d'autres projets.
 
+## Journal : sudo et nettoyage (12 décembre 2026)
+
+Faits vérifiés pendant la session, dans l'ordre :
+
+1. Un test de droits sudo (`sudo -n true`) et une lecture de contextes kube ont été **refusés** par le contrôle automatique. Rien n'a été exécuté.
+2. Une suppression manuelle de `~/.docker` et de la corbeille a été **bloquée** (un hook avait modifié la commande après revue). Elle n'a pas été relancée à la main.
+3. Un mot de passe sudo faux a été **accepté** : la règle `NOPASSWD: ALL` de `/etc/sudoers` était active pour le compte.
+4. Le rôle `sudo_guard` a retiré cette règle (validation `visudo -cf`), puis a été réécrit pour vérifier le mot de passe avant toute modification.
+5. `reset.yml -K` (lancé par l'utilisateur) a supprimé les profils minikube `devzone` et `dev`, `~/.minikube`, `~/.docker` et `Docker.app` dans la corbeille. Le LaunchDaemon, le bloc `/etc/hosts` et la CA n'existaient pas, donc rien n'a été retiré pour ces éléments.
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).
