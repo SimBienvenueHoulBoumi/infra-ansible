@@ -2,9 +2,10 @@
 # Garde-fou sudo, exécuté en premier par site.yml et reset.yml (tag always).
 # Applique la politique : seul un compte admin peut lancer ces playbooks, avec mot de passe.
 # 1. Refuse de continuer si le compte n'est pas admin.
-# 2. Invalide le cache sudo : le mot de passe (-K) est alors réellement vérifié.
+# 2. Vérifie le mot de passe tout de suite (sudo -v lit le terminal : après 3 erreurs, sudo
+#    sort au lieu d'attendre, ce qui évite le blocage silencieux d'Ansible).
 # 3. Retire la règle NOPASSWD du compte (sudoers), validée par visudo.
-# 4. Échoue si une règle NOPASSWD subsiste : aucun changement ne passe sans mot de passe.
+# 4. Échoue si une règle NOPASSWD subsiste.
 - name: Lire les groupes du compte
   ansible.builtin.command: "id -Gn {{ ansible_facts['user_id'] }}"
   register: sudo_guard_groups
@@ -17,9 +18,11 @@
       - "'admin' in sudo_guard_groups.stdout.split()"
     fail_msg: "Compte non admin : ces playbooks modifient le système et sont refusés."
 
-- name: Invalider le cache sudo
-  ansible.builtin.command: sudo -k
+- name: Vérifier le mot de passe sudo (3 essais maximum, sans blocage)
+  ansible.builtin.command: sudo -v
+  register: sudo_guard_password
   changed_when: false
+  failed_when: sudo_guard_password.rc != 0
   check_mode: false
 
 - name: Retirer la règle NOPASSWD du compte (validée par visudo)
