@@ -80,8 +80,8 @@ pour passer à une nouvelle taille.
 ### Voir l'état du cluster
 
 ```bash
-minikube status -p dev
-minikube kubectl -p dev -- get applications -n argocd
+minikube status -p devzone
+minikube kubectl -p devzone -- get applications -n argocd
 ```
 
 ## Ajouter un rôle
