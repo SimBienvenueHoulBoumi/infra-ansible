@@ -41,3 +41,32 @@
     block: "{{ traefik_hosts | map('regex_replace', '^', access_lb_ip.stdout ~ ' ') | join('\n') }}"
   become: true
   when: access_lb_ip.stdout | length > 0
+
+- name: Lire le certificat de la CA locale dans le cluster
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: cert-manager
+    name: "{{ certs_ca_secret }}"
+  register: access_ca
+  check_mode: false
+
+- name: Écrire la CA locale sur le Mac
+  ansible.builtin.copy:
+    content: "{{ access_ca.resources[0].data['tls.crt'] | b64decode }}"
+    dest: "{{ certs_ca_file }}"
+    mode: "0644"
+
+- name: Vérifier si la CA est déjà dans le Trousseau système
+  ansible.builtin.command: security find-certificate -c "devzone local CA" /Library/Keychains/System.keychain
+  register: access_trust
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Faire confiance à la CA locale (Trousseau système)
+  ansible.builtin.command: >-
+    security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain {{ certs_ca_file }}
+  become: true
+  when: access_trust.rc != 0
+  changed_when: true

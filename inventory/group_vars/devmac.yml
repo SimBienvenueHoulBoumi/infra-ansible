@@ -85,3 +85,15 @@ access_tunnel_log: /var/log/devzone-minikube-tunnel.log
 access_traefik_service: traefik
 traefik_hosts:
   - "{{ traefik_dashboard_host }}"
+
+# TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
+certs_chart_repo_name: jetstack
+certs_chart_repo_url: https://charts.jetstack.io
+certs_chart_version: "v1.21.3"
+certs_namespace: cert-manager
+certs_ca_secret: local-root-ca
+certs_wildcard_secret: wildcard-localhost-tls
+certs_domains:
+  - "*.localhost"
+  - localhost
+certs_ca_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/local-ca.pem"

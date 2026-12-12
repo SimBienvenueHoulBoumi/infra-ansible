@@ -1,0 +1,91 @@
+---
+- name: Ajouter le dépôt Helm Jetstack
+  kubernetes.core.helm_repository:
+    name: "{{ certs_chart_repo_name }}"
+    repo_url: "{{ certs_chart_repo_url }}"
+
+- name: Installer cert-manager (chart épinglé, CRD inclus)
+  kubernetes.core.helm:
+    name: cert-manager
+    chart_ref: "{{ certs_chart_repo_name }}/cert-manager"
+    chart_version: "{{ certs_chart_version }}"
+    release_namespace: "{{ certs_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 10m
+    values:
+      crds:
+        enabled: true
+
+- name: Créer l'autorité de certification locale (bootstrap auto-signé)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: ClusterIssuer
+      metadata:
+        name: selfsigned-bootstrap
+      spec:
+        selfSigned: {}
+
+- name: Créer le certificat de la CA locale
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: local-root-ca
+        namespace: "{{ certs_namespace }}"
+      spec:
+        isCA: true
+        commonName: devzone local CA
+        secretName: "{{ certs_ca_secret }}"
+        privateKey:
+          algorithm: ECDSA
+          size: 256
+        issuerRef:
+          name: selfsigned-bootstrap
+          kind: ClusterIssuer
+
+- name: Créer l'émetteur basé sur la CA locale
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: ClusterIssuer
+      metadata:
+        name: devzone-local-ca
+      spec:
+        ca:
+          secretName: "{{ certs_ca_secret }}"
+
+- name: Créer le certificat wildcard pour les noms locaux
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: wildcard-localhost
+        namespace: traefik
+      spec:
+        secretName: "{{ certs_wildcard_secret }}"
+        dnsNames: "{{ certs_domains }}"
+        issuerRef:
+          name: devzone-local-ca
+          kind: ClusterIssuer
+
+- name: Faire de ce certificat le certificat par défaut de Traefik
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: TLSStore
+      metadata:
+        name: default
+        namespace: traefik
+      spec:
+        defaultCertificate:
+          secretName: "{{ certs_wildcard_secret }}"

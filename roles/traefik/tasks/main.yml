@@ -23,8 +23,13 @@
           enabled: true
         kubernetesCRD:
           enabled: true
+      additionalArguments:
+        - --entryPoints.web.http.redirections.entryPoint.to=websecure
+        - --entryPoints.web.http.redirections.entryPoint.scheme=https
+        - --entryPoints.web.http.redirections.entryPoint.permanent=true
       service:
-        type: LoadBalancer
+        spec:
+          type: LoadBalancer
       ingressRoute:
         dashboard:
           enabled: true

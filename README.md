@@ -209,6 +209,25 @@ Limites :
 - si l'IP du LoadBalancer change (recréation de Traefik), relancer le tag `access` ;
 - sans cluster démarré, le rôle `access` attend l'IP pendant environ 2,5 minutes puis n'écrit rien.
 
+## TLS local (HTTPS partout)
+
+- Rôle `certs` : cert-manager (chart épinglé v1.21.3, CRD inclus), une autorité de certification locale
+  (`devzone local CA`), et un certificat wildcard pour `*.localhost` et `localhost`, servi par Traefik
+  comme certificat par défaut (`TLSStore`).
+- Traefik redirige `http://` vers `https://` (301).
+- Rôle `access` : copie la CA dans `~/.devzone/local-ca.pem` et l'ajoute au Trousseau système
+  (`security add-trusted-cert`, root). Le navigateur fait alors confiance aux certificats émis.
+
+```bash
+ansible-playbook site.yml --tags certs,access -K
+```
+
+Limites :
+- la CA n'est approuvée que sur ce Mac ; le devcontainer Linux ne la connaît pas, à ajouter à son image ;
+- un certificat de la CA locale n'est valable que pour ta machine : ne jamais l'utiliser en production ;
+- la clé privée de la CA est dans le secret `local-root-ca` du cluster `devzone` ; elle ne quitte pas le cluster
+  (seul le certificat public est copié sur le Mac).
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).

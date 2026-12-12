@@ -7,6 +7,8 @@
       tags: [minikube]
     - role: traefik
       tags: [traefik]
+    - role: certs
+      tags: [certs]
     - role: access
       tags: [access]
     - role: argocd

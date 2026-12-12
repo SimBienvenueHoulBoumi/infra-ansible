@@ -36,7 +36,7 @@ else
 fi
 
 echo "== 4/5 VM minikube et Argo CD"
-ansible-playbook site.yml --tags minikube,traefik,access,argocd -K
+ansible-playbook site.yml --tags minikube,traefik,certs,access,argocd -K
 
 echo "== 5/5 Racine GitOps (app of apps)"
 ansible-playbook gitops.yml
