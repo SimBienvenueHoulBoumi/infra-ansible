@@ -8,6 +8,7 @@ ansible/
 ├── site.yml                 # infra de base : minikube puis Argo CD
 ├── gitops.yml               # racine GitOps (app of apps), à lancer à part
 ├── reset.yml                # supprime le profil minikube (destructif)
+├── status.yml              # télémétrie : VM, nœuds, pods, charge
 ├── requirements.yml         # collections Ansible (kubernetes.core)
 ├── scripts/
 │   └── initialiser.sh         # enchaîne clé, VM, Argo CD et racine GitOps
@@ -65,6 +66,11 @@ du réseau local, recrée la VM, installe Argo CD et applique la racine GitOps.
 ```bash
 ansible-playbook site.yml --syntax-check
 ansible-lint
+
+# installer mionikube
+ansible-playbook site.yml --tags minikube
+
+# verifier l'installation
 ansible-playbook site.yml --tags minikube --check --diff
 ```
 
@@ -166,6 +172,18 @@ Symptôme dans le log : `ssh: unable to authenticate, attempted methods [none pu
 
 Le binaire qui se connecte n'est pas forcément celui qui a reçu l'autorisation. Relancer le run
 depuis le Terminal, et vérifier avec `ssh` (binaire Apple) puis avec `minikube`.
+
+## Télémétrie du cluster
+
+```bash
+ansible-playbook status.yml
+```
+
+Affiche l'état de la VM, les nœuds, le nombre de pods, ceux qui ne sont ni `Running` ni
+`Completed`, et la charge des nœuds (via metrics-server, activé par le rôle).
+
+Outils installés par le rôle (Homebrew) : `minikube`, `vfkit`, `kubernetes-cli` (kubectl),
+`helm`, `k9s`. Pour l'interface : `k9s` dans le Terminal, une fois le contexte disponible.
 
 ## Ajouter un rôle
 

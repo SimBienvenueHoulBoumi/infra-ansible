@@ -9,6 +9,9 @@ homebrew_bin_dir: /opt/homebrew/bin
 minikube_brew_formulas:
   - minikube
   - vfkit
+  - kubernetes-cli
+  - helm
+  - k9s
 
 minikube_bin: "{{ homebrew_bin_dir }}/minikube"
 
@@ -20,6 +23,10 @@ minikube_memory_mb: 16384
 minikube_disk_size: 100g
 minikube_kubernetes_version: v1.33.1
 minikube_container_runtime: docker
+
+# Addons minikube activés au démarrage (metrics-server : kubectl top, télémétrie)
+minikube_addons:
+  - metrics-server
 
 # Réservations kubelet et rotation des images : évitent que les jobs CI
 # affament le système ou remplissent le disque de la VM.

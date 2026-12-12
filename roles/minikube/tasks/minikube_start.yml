@@ -25,3 +25,8 @@
     {{ minikube_bin }} kubectl -p {{ minikube_profile }} --
     wait --for=condition=Ready node --all --timeout=300s
   changed_when: false
+
+- name: Activer les addons minikube
+  ansible.builtin.command: "{{ minikube_bin }} addons enable {{ item }} -p {{ minikube_profile }}"
+  loop: "{{ minikube_addons }}"
+  changed_when: true
