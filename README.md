@@ -228,6 +228,31 @@ Limites :
 - la clé privée de la CA est dans le secret `local-root-ca` du cluster `devzone` ; elle ne quitte pas le cluster
   (seul le certificat public est copié sur le Mac).
 
+## Installation et désinstallation des éléments Mac
+
+Tout ce que le code crée hors du cluster est listé ici, avec sa suppression :
+
+| Élément | Créé par | Retiré par `reset.yml` |
+|---|---|---|
+| VM et cluster `devzone` (Traefik, cert-manager, secrets) | `minikube` | oui (`minikube delete`) |
+| LaunchDaemon `dev.devzone.minikube-tunnel` | `access` | oui |
+| Bloc `# BEGIN devzone traefik` dans `/etc/hosts` | `access` | oui |
+| CA `devzone local CA` dans le Trousseau système | `access` | oui |
+| `~/.devzone/local-ca.pem` et journal du tunnel | `access` | oui |
+| Formules Homebrew (`minikube`, `vfkit`, `helm`, `k9s`, `kubernetes-cli`) | `minikube` | non (volontairement) |
+
+À l'installation, chaque tâche vérifie l'état avant d'agir : le fichier est réécrit seulement s'il
+change, le bloc `/etc/hosts` est remplacé, et la CA n'est ajoutée au Trousseau que si elle est absente.
+Le tunnel n'est rechargé que si son LaunchDaemon a changé.
+
+Désinstallation complète (demande une confirmation dans `initialiser.sh`, droits root requis) :
+
+```bash
+ansible-playbook reset.yml -K
+```
+
+Les formules Homebrew ne sont pas retirées : elles peuvent servir à d'autres projets.
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).

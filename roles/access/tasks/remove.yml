@@ -1,0 +1,44 @@
+---
+# Retire ce que le rôle access a installé sur le Mac. Appelé par reset.yml (droits root requis).
+- name: Arrêter et retirer le LaunchDaemon du tunnel
+  ansible.builtin.command: "launchctl bootout system/{{ access_tunnel_label }}"
+  become: true
+  failed_when: false
+  changed_when: true
+
+- name: Supprimer le fichier du LaunchDaemon
+  ansible.builtin.file:
+    path: "/Library/LaunchDaemons/{{ access_tunnel_label }}.plist"
+    state: absent
+  become: true
+
+- name: Retirer le bloc Traefik de /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} devzone traefik"
+    state: absent
+  become: true
+
+- name: Vérifier si la CA locale est dans le Trousseau système
+  ansible.builtin.command: security find-certificate -c "devzone local CA" /Library/Keychains/System.keychain
+  register: access_remove_trust
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Retirer la CA locale du Trousseau système
+  ansible.builtin.command: security delete-certificate -c "devzone local CA" /Library/Keychains/System.keychain
+  become: true
+  when: access_remove_trust.rc == 0
+  changed_when: true
+
+- name: Supprimer la copie de la CA sur le Mac
+  ansible.builtin.file:
+    path: "{{ certs_ca_file }}"
+    state: absent
+
+- name: Supprimer le journal du tunnel
+  ansible.builtin.file:
+    path: "{{ access_tunnel_log }}"
+    state: absent
+  become: true
