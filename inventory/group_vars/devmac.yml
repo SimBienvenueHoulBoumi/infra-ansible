@@ -13,7 +13,7 @@ minikube_brew_formulas:
 minikube_bin: "{{ homebrew_bin_dir }}/minikube"
 
 # Cluster minikube
-minikube_profile: dev
+minikube_profile: devzone
 minikube_driver: vfkit
 minikube_cpus: 4
 minikube_memory_mb: 16384
