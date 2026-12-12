@@ -84,6 +84,52 @@ minikube status -p devzone
 minikube kubectl -p devzone -- get applications -n argocd
 ```
 
+## État actuel
+
+| Élément | État |
+|---|---|
+| Rôle `minikube` (VM vfkit, profil `devzone`, 16 Go, 100 Go) | écrit, validé, cluster à créer depuis le Terminal |
+| Rôle `argocd` (chart 10.20.9, surveille `argocd` et `devzone-argocd`) | écrit, validé, non appliqué |
+| Rôle `gitops` (secret de dépôt par clé de déploiement, racine app of apps) | écrit, lancé par `gitops.yml` |
+| Rôle `gitlab_runner` (executor Kubernetes, quota, `privileged: false`) | écrit, **non branché** : GitLab n'existe pas encore |
+| Script `scripts/initialiser.sh` | écrit, à lancer depuis le Terminal |
+| Devcontainer Linux (Feature `minikube-local`) | écrit dans le dépôt `devcontainer-minikube`, **build non validé** |
+
+Les rôles `minikube` et `argocd` supposent **macOS** (vfkit, Homebrew, `sysctl`). Pour un
+devcontainer Ubuntu, ils devront être adaptés : c'est la prochaine étape.
+
+## Dépôts liés
+
+- Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `feat/infra`)
+- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (privé, branche `feat/minikube-feature`)
+- Dépôt GitOps : https://github.com/SimBienvenueHoulBoumi/platform (privé, `main`)
+
+## Valeurs importantes (`inventory/group_vars/devmac.yml`)
+
+| Variable | Valeur | Remarque |
+|---|---|---|
+| `minikube_profile` | `devzone` | nom attendu par devzone (`minikube start -p devzone`) |
+| `minikube_memory_mb` | `16384` | une VM ne se redimensionne pas : recréer avec `reset.yml` |
+| `minikube_disk_size` | `100g` | |
+| `minikube_kubelet_extra` | réservations et rotation des images | évite que les jobs CI saturent la VM |
+| `argocd_app_namespaces` | `argocd,devzone-argocd` | Argo CD surveille les Applications générées par devzone |
+| `gitops_repo_url` | dépôt `platform` en SSH | nécessite `GITOPS_DEPLOY_KEY` |
+
+## Premier lancement (macOS)
+
+1. Autoriser le terminal dans *Réglages Système → Confidentialité et sécurité → Réseau local*.
+2. `ansible-playbook site.yml --tags minikube` : crée la VM.
+3. `ansible-playbook site.yml --tags argocd` : installe Argo CD.
+4. Exporter la clé de déploiement, puis `ansible-playbook gitops.yml`.
+
+Ou tout en une fois : `bash scripts/initialiser.sh`.
+
+## Prochaines étapes
+
+- Adapter les rôles `minikube` et `argocd` pour Linux (driver `docker`, sans vfkit ni Homebrew).
+- Épingler la version Ubuntu du devcontainer, puis valider le build de la Feature.
+- Brancher `gitlab_runner` une fois GitLab installé, et choisir le mode d'authentification du runner.
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).
