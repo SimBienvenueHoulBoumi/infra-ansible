@@ -1,0 +1,8 @@
+---
+# Racine GitOps seule : à lancer une fois Argo CD prêt et GITOPS_DEPLOY_KEY exportée.
+#   ansible-playbook gitops.yml
+- name: Racine GitOps (app of apps)
+  hosts: devmac
+  roles:
+    - role: gitops
+      tags: [gitops]
