@@ -6,6 +6,10 @@
 - name: Réinitialiser le poste
   hosts: devmac
   tasks:
+    - name: Garde-fou sudo
+      ansible.builtin.import_role:
+        name: sudo_guard
+
     - name: Supprimer le cluster et les profils minikube
       ansible.builtin.import_role:
         name: minikube

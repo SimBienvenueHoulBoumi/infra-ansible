@@ -3,6 +3,8 @@
 - name: Poste de développement macOS
   hosts: devmac
   roles:
+    - role: sudo_guard
+      tags: [always]
     - role: minikube
       tags: [minikube]
     - role: traefik

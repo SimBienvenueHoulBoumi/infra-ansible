@@ -1,0 +1,20 @@
+---
+# Garde-fou sudo, exécuté en premier par site.yml et reset.yml.
+# 1. Invalide le cache sudo : le mot de passe (-K) est alors réellement vérifié par sudo.
+# 2. Signale une règle NOPASSWD : tout processus de ce compte peut alors devenir root.
+- name: Invalider le cache sudo
+  ansible.builtin.command: sudo -k
+  changed_when: false
+  check_mode: false
+
+- name: Lister les règles sudo sans mot de passe (lecture seule)
+  ansible.builtin.command: sudo -n -l
+  register: sudo_guard_rules
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Avertir si une règle NOPASSWD existe
+  ansible.builtin.debug:
+    msg: "Attention : une règle NOPASSWD est active pour ce compte. Voir sudo -l et /etc/sudoers.d."
+  when: "'NOPASSWD' in sudo_guard_rules.stdout"
