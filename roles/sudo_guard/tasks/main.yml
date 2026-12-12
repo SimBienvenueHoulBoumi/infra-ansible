@@ -1,25 +1,26 @@
 ---
-# Garde-fou sudo, exécuté en premier par site.yml et reset.yml.
-# 1. Invalide le cache sudo : le mot de passe (-K) est alors réellement vérifié par sudo.
-# 2. Retire la règle NOPASSWD du compte (sudoers), après vérification que le compte est admin
-#    et validation par visudo. Sans ce contrôle, un mauvais verrouillage bloquerait sudo.
-# 3. Signale une règle NOPASSWD restante.
-- name: Invalider le cache sudo
-  ansible.builtin.command: sudo -k
-  changed_when: false
-  check_mode: false
-
+# Garde-fou sudo, exécuté en premier par site.yml et reset.yml (tag always).
+# Applique la politique : seul un compte admin peut lancer ces playbooks, avec mot de passe.
+# 1. Refuse de continuer si le compte n'est pas admin.
+# 2. Invalide le cache sudo : le mot de passe (-K) est alors réellement vérifié.
+# 3. Retire la règle NOPASSWD du compte (sudoers), validée par visudo.
+# 4. Échoue si une règle NOPASSWD subsiste : aucun changement ne passe sans mot de passe.
 - name: Lire les groupes du compte
   ansible.builtin.command: "id -Gn {{ ansible_facts['user_id'] }}"
   register: sudo_guard_groups
   changed_when: false
   check_mode: false
 
-- name: Vérifier que le compte est admin avant de toucher à sudoers
+- name: Exiger que le compte soit admin
   ansible.builtin.assert:
     that:
       - "'admin' in sudo_guard_groups.stdout.split()"
-    fail_msg: "Le compte n'est pas dans le groupe admin : modification de sudoers annulée."
+    fail_msg: "Compte non admin : ces playbooks modifient le système et sont refusés."
+
+- name: Invalider le cache sudo
+  ansible.builtin.command: sudo -k
+  changed_when: false
+  check_mode: false
 
 - name: Retirer la règle NOPASSWD du compte (validée par visudo)
   ansible.builtin.lineinfile:
@@ -36,7 +37,8 @@
   failed_when: false
   check_mode: false
 
-- name: Avertir si une règle NOPASSWD existe
-  ansible.builtin.debug:
-    msg: "Attention : une règle NOPASSWD est active pour ce compte. Voir sudo -l et /etc/sudoers.d."
-  when: "'NOPASSWD' in sudo_guard_rules.stdout"
+- name: Refuser de continuer si une règle NOPASSWD subsiste
+  ansible.builtin.assert:
+    that:
+      - "'NOPASSWD' not in sudo_guard_rules.stdout"
+    fail_msg: "Une règle NOPASSWD est active pour ce compte : corriger /etc/sudoers avant de relancer."
