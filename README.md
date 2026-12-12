@@ -8,6 +8,7 @@ ansible/
 ├── site.yml                 # infra de base : minikube puis Argo CD
 ├── gitops.yml               # racine GitOps (app of apps), à lancer à part
 ├── reset.yml                # supprime le profil minikube (destructif)
+├── roles/traefik/           # ingress controller (Traefik)
 ├── status.yml              # télémétrie : VM, nœuds, pods, charge
 ├── requirements.yml         # collections Ansible (kubernetes.core)
 ├── scripts/
@@ -184,6 +185,30 @@ Affiche l'état de la VM, les nœuds, le nombre de pods, ceux qui ne sont ni `Ru
 
 Outils installés par le rôle (Homebrew) : `minikube`, `vfkit`, `kubernetes-cli` (kubectl),
 `helm`, `k9s`. Pour l'interface : `k9s` dans le Terminal, une fois le contexte disponible.
+
+## Traefik et accès depuis le navigateur
+
+Le rôle `traefik` installe Traefik (chart 43.2.0) comme ingress controller unique, avec un service
+`LoadBalancer`, la classe d'ingress par défaut et le dashboard sur `traefik.localhost`.
+
+```bash
+ansible-playbook site.yml --tags traefik
+```
+
+Pour atteindre le service depuis le Mac, il faut exposer le LoadBalancer de la VM. Cette étape
+demande les droits root, elle n'est pas automatisée :
+
+```bash
+sudo minikube tunnel -p devzone     # laisser tourner dans un Terminal
+kubectl --context devzone -n traefik get svc traefik   # EXTERNAL-IP
+```
+
+Puis associer les noms d'hôtes à cette EXTERNAL-IP dans `/etc/hosts`, par exemple
+`10.96.x.x traefik.localhost`. Chaque application expose sa route par un `Ingress` (classe `traefik`)
+ou un `IngressRoute`.
+
+Limite : le dashboard n'a pas d'authentification. Il ne doit rester accessible que sur la machine
+locale.
 
 ## Ajouter un rôle
 

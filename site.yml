@@ -5,5 +5,7 @@
   roles:
     - role: minikube
       tags: [minikube]
+    - role: traefik
+      tags: [traefik]
     - role: argocd
       tags: [argocd]

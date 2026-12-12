@@ -1,0 +1,32 @@
+---
+- name: Ajouter le dépôt Helm Traefik
+  kubernetes.core.helm_repository:
+    name: "{{ traefik_chart_repo_name }}"
+    repo_url: "{{ traefik_chart_repo_url }}"
+
+- name: Installer Traefik (chart épinglé, service LoadBalancer)
+  kubernetes.core.helm:
+    name: "{{ traefik_release_name }}"
+    chart_ref: "{{ traefik_chart_repo_name }}/traefik"
+    chart_version: "{{ traefik_chart_version }}"
+    release_namespace: "{{ traefik_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 10m
+    values:
+      ingressClass:
+        enabled: true
+        isDefaultClass: true
+      providers:
+        kubernetesIngress:
+          enabled: true
+        kubernetesCRD:
+          enabled: true
+      service:
+        type: LoadBalancer
+      ingressRoute:
+        dashboard:
+          enabled: true
+          entryPoints: ["web"]
+          matchRule: "Host(`{{ traefik_dashboard_host }}`)"

@@ -70,3 +70,11 @@ argocd_app_namespaces: "argocd,devzone-argocd"
 gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
 gitops_repo_revision: main
 gitops_root_path: apps
+
+# Traefik : ingress controller unique du cluster (remplace l'addon nginx de minikube)
+traefik_chart_repo_name: traefik
+traefik_chart_repo_url: https://traefik.github.io/charts
+traefik_chart_version: "43.2.0"
+traefik_release_name: traefik
+traefik_namespace: traefik
+traefik_dashboard_host: traefik.localhost
