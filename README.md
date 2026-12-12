@@ -10,7 +10,7 @@ ansible/
 ├── reset.yml                # supprime le profil minikube (destructif)
 ├── requirements.yml         # collections Ansible (kubernetes.core)
 ├── scripts/
-│   └── debloquer.sh         # enchaîne clé, VM, Argo CD et racine GitOps
+│   └── initialiser.sh         # enchaîne clé, VM, Argo CD et racine GitOps
 ├── inventory/
 │   ├── hosts.yml            # machines cibles (groupes)
 │   └── group_vars/
@@ -49,12 +49,12 @@ export GITOPS_DEPLOY_KEY="$(cat ~/.ssh/platform_deploy)"
 ansible-playbook gitops.yml
 ```
 
-### Tout débloquer en une fois
+### Initialiser l'infra en une fois
 
 Depuis le Terminal (pas depuis un agent) :
 
 ```bash
-bash scripts/debloquer.sh
+bash scripts/initialiser.sh
 ```
 
 Il crée la clé de déploiement si elle manque, l'ajoute à GitHub, demande la confirmation

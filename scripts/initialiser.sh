@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Débloque le déploiement complet : clé de déploiement, VM 16 Go, Argo CD, racine GitOps.
-# Lancer depuis le Terminal : bash scripts/debloquer.sh
+# Initialise l'infra complète : clé de déploiement, VM 16 Go, Argo CD, racine GitOps.
+# Lancer depuis le Terminal : bash scripts/initialiser.sh
 set -euo pipefail
 
 ANSIBLE_DIR="$(cd "$(dirname "$0")/.." && pwd)"
