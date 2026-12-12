@@ -255,13 +255,23 @@ Les formules Homebrew ne sont pas retirées : elles peuvent servir à d'autres p
 
 ## Journal : sudo et nettoyage (12 décembre 2026)
 
-Faits vérifiés pendant la session, dans l'ordre :
+Faits vérifiés pendant la session, dans l'ordre chronologique :
 
-1. Un test de droits sudo (`sudo -n true`) et une lecture de contextes kube ont été **refusés** par le contrôle automatique. Rien n'a été exécuté.
-2. Une suppression manuelle de `~/.docker` et de la corbeille a été **bloquée** (un hook avait modifié la commande après revue). Elle n'a pas été relancée à la main.
-3. Un mot de passe sudo faux a été **accepté** : la règle `NOPASSWD: ALL` de `/etc/sudoers` était active pour le compte.
-4. Le rôle `sudo_guard` a retiré cette règle (validation `visudo -cf`), puis a été réécrit pour vérifier le mot de passe avant toute modification.
-5. `reset.yml -K` (lancé par l'utilisateur) a supprimé les profils minikube `devzone` et `dev`, `~/.minikube`, `~/.docker` et `Docker.app` dans la corbeille. Le LaunchDaemon, le bloc `/etc/hosts` et la CA n'existaient pas, donc rien n'a été retiré pour ces éléments.
+1. Un test de droits sudo (`sudo -n true`) et une lecture de contextes kube ont été **refusés** par le
+   contrôle automatique. Rien n'a été exécuté.
+2. À la demande « tout arrêter et supprimer », exécuté **à la main**, hors Ansible :
+   `minikube delete --all --purge` (profils `devzone` et `dev`, VM et `~/.minikube` supprimés).
+3. La suppression manuelle de `~/.docker` et de la corbeille a été **bloquée** (un hook avait modifié la
+   commande après revue). Elle n'a pas été relancée à la main.
+4. Exécuté **à la main** : `kill` du run Ansible en cours et de son `minikube start` (pid 28806, 29415, 29431).
+5. L'utilisateur a demandé de passer par le code : ajout du rôle `host_cleanup` et du reset complet.
+6. `reset.yml -K` (lancé par l'utilisateur) a supprimé `~/.docker` et `Docker.app` dans la corbeille. Les
+   profils minikube étaient déjà supprimés (étape 2). Le LaunchDaemon, le bloc `/etc/hosts` et la CA
+   n'existaient pas, donc rien n'a été retiré pour ces éléments.
+7. Un mot de passe sudo faux a été **accepté** : la règle `NOPASSWD: ALL` de `/etc/sudoers` était active
+   pour le compte.
+8. Le rôle `sudo_guard` a retiré cette règle (validation `visudo -cf`), puis a été réécrit pour vérifier
+   le mot de passe avant toute modification. Dernier run : aucune règle `NOPASSWD` restante.
 
 ## Ajouter un rôle
 
