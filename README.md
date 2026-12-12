@@ -143,6 +143,30 @@ kubectl get pods -A                                 # après update-context
 - Tant que `minikube start` est en cours (ou après une interruption), `kubectl` renvoie `current-context is not set` ou `connection refused` : attendre la fin du run, ou relancer `ansible-playbook site.yml --tags minikube`.
 - Le contexte kubectl n'existe qu'une fois le cluster démarré avec succès.
 
+## Dépannage
+
+### La VM démarre mais minikube n'arrive pas à se connecter en SSH
+
+Symptôme dans le log : `ssh: unable to authenticate, attempted methods [none publickey]`, ou
+`no route to host` sur le port 22.
+
+1. **Réseau local** : vérifier que le terminal est autorisé dans *Réglages Système →
+   Confidentialité et sécurité → Réseau local*. Test : `arp -an | grep 192.168.64` doit lister
+   l'adresse de la VM.
+2. **Clé SSH** : un dossier de machine laissé par un essai précédent peut contenir une clé qui ne
+   correspond plus à la VM. Supprimer le profil régénère la clé :
+   ```bash
+   minikube delete -p devzone
+   ansible-playbook site.yml --tags minikube
+   ```
+3. **Anciens profils** : `minikube profile list` ; un profil `dev` d'un essai précédent consomme
+   encore de la mémoire. Le supprimer avec `minikube delete -p dev` si tu ne l'utilises plus.
+
+### `no route to host` alors que le réseau local est autorisé
+
+Le binaire qui se connecte n'est pas forcément celui qui a reçu l'autorisation. Relancer le run
+depuis le Terminal, et vérifier avec `ssh` (binaire Apple) puis avec `minikube`.
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).
