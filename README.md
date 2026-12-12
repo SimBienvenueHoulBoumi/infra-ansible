@@ -130,6 +130,19 @@ Ou tout en une fois : `bash scripts/initialiser.sh`.
 - Épingler la version Ubuntu du devcontainer, puis valider le build de la Feature.
 - Brancher `gitlab_runner` une fois GitLab installé, et choisir le mode d'authentification du runner.
 
+## Voir les pods et les conteneurs
+
+```bash
+minikube status -p devzone
+minikube kubectl -p devzone -- get pods -A          # tous les pods
+minikube update-context -p devzone                  # rend kubectl utilisable sans préfixe
+kubectl get pods -A                                 # après update-context
+```
+
+- Les pods sont dans le cluster `devzone`, pas dans Docker Desktop : sans Docker, `docker ps` ne montre rien, c'est normal.
+- Tant que `minikube start` est en cours (ou après une interruption), `kubectl` renvoie `current-context is not set` ou `connection refused` : attendre la fin du run, ou relancer `ansible-playbook site.yml --tags minikube`.
+- Le contexte kubectl n'existe qu'une fois le cluster démarré avec succès.
+
 ## Ajouter un rôle
 
 1. Créer `roles/<nom>/tasks/main.yml` (+ `meta/main.yml`, `README.md`).
