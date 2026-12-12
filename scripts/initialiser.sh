@@ -30,13 +30,13 @@ read -r -p "   Appuie sur Entrée une fois l'autorisation accordée (ou si elle 
 echo "== 3/5 Recréation de la VM en 16 Go (détruit le profil dev actuel)"
 read -r -p "   Confirmer la suppression du profil dev ? [oui/NON] " reponse
 if [ "$reponse" = "oui" ]; then
-  ansible-playbook reset.yml -K
+  ansible-playbook reset.yml
 else
   echo "   suppression ignorée : le profil existant est conservé"
 fi
 
 echo "== 4/5 VM minikube et Argo CD"
-ansible-playbook site.yml --tags minikube,traefik,certs,access,argocd -K
+ansible-playbook site.yml --tags minikube,traefik,certs,access,argocd
 
 echo "== 5/5 Racine GitOps (app of apps)"
 ansible-playbook gitops.yml
