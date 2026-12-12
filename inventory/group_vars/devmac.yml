@@ -53,3 +53,12 @@ gitlab_runner_quota_cpu_requests: "2"
 gitlab_runner_quota_memory_requests: "4Gi"
 gitlab_runner_quota_cpu_limits: "4"
 gitlab_runner_quota_memory_limits: "6Gi"
+
+# Namespaces surveillés par Argo CD (en plus d'argocd) : devzone-argocd contient
+# les Applications générées par devzone, qu'on ne modifie pas à la main.
+argocd_app_namespaces: "argocd,devzone-argocd"
+
+# Racine GitOps (rôle gitops, non branché tant que le dépôt n'est pas choisi)
+# gitops_repo_url: "<URL du dépôt platform>"
+gitops_repo_revision: main
+gitops_root_path: apps

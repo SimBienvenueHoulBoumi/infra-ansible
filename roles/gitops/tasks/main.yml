@@ -1,0 +1,9 @@
+---
+# Racine GitOps : une Application qui déploie tout le dossier apps/ du dépôt platform.
+# Non branché dans site.yml tant que gitops_repo_url n'est pas renseigné.
+
+- name: Appliquer la racine GitOps (app of apps)
+  kubernetes.core.k8s:
+    context: "{{ argocd_kube_context }}"
+    state: present
+    template: root-app.yaml.j2

@@ -14,3 +14,7 @@
     context: "{{ argocd_kube_context }}"
     wait: true
     wait_timeout: 10m
+    values:
+      configs:
+        params:
+          application.namespaces: "{{ argocd_app_namespaces }}"
