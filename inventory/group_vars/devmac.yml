@@ -59,6 +59,7 @@ gitlab_runner_quota_memory_limits: "6Gi"
 argocd_app_namespaces: "argocd,devzone-argocd"
 
 # Racine GitOps (rôle gitops, non branché tant que le dépôt n'est pas choisi)
-# gitops_repo_url: "<URL du dépôt platform>"
+# Dépôt GitOps privé : clé de déploiement en lecture seule (fournie par GITOPS_DEPLOY_KEY)
+gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
 gitops_repo_revision: main
 gitops_root_path: apps

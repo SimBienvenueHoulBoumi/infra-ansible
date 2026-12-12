@@ -1,6 +1,32 @@
 ---
-# Racine GitOps : une Application qui déploie tout le dossier apps/ du dépôt platform.
-# Non branché dans site.yml tant que gitops_repo_url n'est pas renseigné.
+# Racine GitOps : accès au dépôt privé par clé de déploiement (lecture seule).
+# Non branché dans site.yml tant que la clé n'est pas fournie par GITOPS_DEPLOY_KEY.
+
+- name: Vérifier que la clé de déploiement est fournie
+  ansible.builtin.assert:
+    that:
+      - lookup('ansible.builtin.env', 'GITOPS_DEPLOY_KEY') | length > 0
+    fail_msg: "Variable d'environnement GITOPS_DEPLOY_KEY absente : exporter la clé privée de déploiement."
+  no_log: true
+
+- name: Déclarer le dépôt GitOps auprès d'Argo CD (secret de dépôt)
+  kubernetes.core.k8s:
+    context: "{{ argocd_kube_context }}"
+    state: present
+    no_log: true
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: platform-repo
+        namespace: "{{ argocd_namespace }}"
+        labels:
+          argocd.argoproj.io/secret-type: repository
+      type: Opaque
+      stringData:
+        type: git
+        url: "{{ gitops_repo_url }}"
+        sshPrivateKey: "{{ lookup('ansible.builtin.env', 'GITOPS_DEPLOY_KEY') }}"
 
 - name: Appliquer la racine GitOps (app of apps)
   kubernetes.core.k8s:
