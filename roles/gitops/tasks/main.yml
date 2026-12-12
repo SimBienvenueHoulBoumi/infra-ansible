@@ -10,10 +10,10 @@
   no_log: true
 
 - name: Déclarer le dépôt GitOps auprès d'Argo CD (secret de dépôt)
+  no_log: true
   kubernetes.core.k8s:
     context: "{{ argocd_kube_context }}"
     state: present
-    no_log: true
     definition:
       apiVersion: v1
       kind: Secret

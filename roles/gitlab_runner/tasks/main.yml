@@ -30,7 +30,6 @@
   kubernetes.core.k8s:
     context: "{{ argocd_kube_context }}"
     state: present
-    no_log: true
     definition:
       apiVersion: v1
       kind: Secret
