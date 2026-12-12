@@ -20,7 +20,8 @@ else
   gh repo deploy-key add "$KEY.pub" --repo "$REPO" --title "argocd-platform"
   echo "   clé ajoutée à GitHub (lecture seule)"
 fi
-export GITOPS_DEPLOY_KEY="$(cat "$KEY")"
+GITOPS_DEPLOY_KEY="$(cat "$KEY")"
+export GITOPS_DEPLOY_KEY
 
 echo "== 2/5 Autorisation réseau local"
 echo "   Si macOS affiche « Terminal souhaite trouver des appareils sur votre réseau local », accepte."
