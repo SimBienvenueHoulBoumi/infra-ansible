@@ -188,27 +188,26 @@ Outils installés par le rôle (Homebrew) : `minikube`, `vfkit`, `kubernetes-cli
 
 ## Traefik et accès depuis le navigateur
 
-Le rôle `traefik` installe Traefik (chart 43.2.0) comme ingress controller unique, avec un service
-`LoadBalancer`, la classe d'ingress par défaut et le dashboard sur `traefik.localhost`.
+- Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `LoadBalancer`, classe d'ingress par défaut,
+  dashboard sur `traefik.localhost`.
+- Rôle `access` (macOS, droits root) :
+  - installe un LaunchDaemon `dev.devzone.minikube-tunnel` qui garde `minikube tunnel -p devzone` actif,
+    démarre au boot et redémarre s'il tombe (journal : `/var/log/devzone-minikube-tunnel.log`) ;
+  - lit l'IP du LoadBalancer Traefik et l'écrit dans `/etc/hosts`, dans un bloc géré
+    (`# BEGIN/END devzone traefik`).
 
 ```bash
-ansible-playbook site.yml --tags traefik
+ansible-playbook site.yml --tags traefik,access -K   # -K demande le mot de passe sudo
 ```
 
-Pour atteindre le service depuis le Mac, il faut exposer le LoadBalancer de la VM. Cette étape
-demande les droits root, elle n'est pas automatisée :
-
-```bash
-sudo minikube tunnel -p devzone     # laisser tourner dans un Terminal
-kubectl --context devzone -n traefik get svc traefik   # EXTERNAL-IP
-```
-
-Puis associer les noms d'hôtes à cette EXTERNAL-IP dans `/etc/hosts`, par exemple
-`10.96.x.x traefik.localhost`. Chaque application expose sa route par un `Ingress` (classe `traefik`)
+Ajouter un nom d'hôte : l'ajouter à `traefik_hosts` dans `inventory/group_vars/devmac.yml`, puis
+relancer le tag `access`. Chaque application déclare sa route par un `Ingress` (classe `traefik`)
 ou un `IngressRoute`.
 
-Limite : le dashboard n'a pas d'authentification. Il ne doit rester accessible que sur la machine
-locale.
+Limites :
+- le dashboard n'a pas d'authentification ; il ne doit rester accessible que sur la machine locale ;
+- si l'IP du LoadBalancer change (recréation de Traefik), relancer le tag `access` ;
+- sans cluster démarré, le rôle `access` attend l'IP pendant environ 2,5 minutes puis n'écrit rien.
 
 ## Ajouter un rôle
 

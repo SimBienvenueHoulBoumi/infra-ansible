@@ -7,5 +7,7 @@
       tags: [minikube]
     - role: traefik
       tags: [traefik]
+    - role: access
+      tags: [access]
     - role: argocd
       tags: [argocd]

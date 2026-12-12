@@ -1,0 +1,43 @@
+---
+# Exige les droits root (sudo) : lancer avec `-K` si le mot de passe est demandé.
+- name: Déployer le LaunchDaemon du tunnel minikube
+  ansible.builtin.template:
+    src: tunnel.plist.j2
+    dest: "/Library/LaunchDaemons/{{ access_tunnel_label }}.plist"
+    owner: root
+    group: wheel
+    mode: "0644"
+  become: true
+  register: access_plist
+  notify: recharger tunnel
+
+- name: Appliquer les handlers maintenant (tunnel chargé avant la recherche de l'IP)
+  ansible.builtin.meta: flush_handlers
+
+- name: Vérifier que le tunnel est chargé
+  ansible.builtin.command: "launchctl print system/{{ access_tunnel_label }}"
+  become: true
+  register: access_launchd
+  changed_when: false
+  check_mode: false
+
+- name: Lire l'IP du LoadBalancer Traefik (attend que le tunnel la publie)
+  ansible.builtin.command: >-
+    {{ minikube_bin }} kubectl -p {{ minikube_profile }} --
+    -n {{ traefik_namespace }} get svc {{ access_traefik_service }}
+    -o jsonpath={.status.loadBalancer.ingress[0].ip}
+  register: access_lb_ip
+  until: access_lb_ip.stdout | length > 0
+  retries: 30
+  delay: 5
+  failed_when: false
+  changed_when: false
+  check_mode: false
+
+- name: Écrire les noms d'hôtes Traefik dans /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} devzone traefik"
+    block: "{{ traefik_hosts | map('regex_replace', '^', access_lb_ip.stdout ~ ' ') | join('\n') }}"
+  become: true
+  when: access_lb_ip.stdout | length > 0

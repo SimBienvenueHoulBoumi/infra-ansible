@@ -78,3 +78,10 @@ traefik_chart_version: "43.2.0"
 traefik_release_name: traefik
 traefik_namespace: traefik
 traefik_dashboard_host: traefik.localhost
+
+# Accès depuis le navigateur : tunnel minikube (LaunchDaemon) et entrées /etc/hosts
+access_tunnel_label: dev.devzone.minikube-tunnel
+access_tunnel_log: /var/log/devzone-minikube-tunnel.log
+access_traefik_service: traefik
+traefik_hosts:
+  - "{{ traefik_dashboard_host }}"

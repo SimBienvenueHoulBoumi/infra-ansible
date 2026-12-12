@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Géré par Ansible (rôle access) : ne pas éditer à la main. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ access_tunnel_label }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ minikube_bin }}</string>
+    <string>tunnel</string>
+    <string>-p</string>
+    <string>{{ minikube_profile }}</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>HOME</key>
+    <string>{{ ansible_facts['env']['HOME'] }}</string>
+    <key>MINIKUBE_HOME</key>
+    <string>{{ ansible_facts['env']['HOME'] }}/.minikube</string>
+    <key>KUBECONFIG</key>
+    <string>{{ ansible_facts['env']['HOME'] }}/.kube/config</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{{ access_tunnel_log }}</string>
+  <key>StandardErrorPath</key>
+  <string>{{ access_tunnel_log }}</string>
+</dict>
+</plist>
