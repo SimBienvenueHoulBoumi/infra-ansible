@@ -1,11 +1,12 @@
 ---
-# Réinitialisation destructive : supprime le cluster ET ce que le rôle access a créé sur le Mac
-# (LaunchDaemon, bloc /etc/hosts, CA dans le Trousseau). Lancement explicite uniquement :
+# Réinitialisation destructive : repart de zéro sur le Mac.
+# Supprime : tous les profils minikube (devzone, dev), ~/.minikube, ~/.docker, Docker.app
+# (corbeille), le LaunchDaemon, le bloc /etc/hosts et la CA du Trousseau. Droits root requis.
 #   ansible-playbook reset.yml -K
-- name: Supprimer le profil minikube
+- name: Réinitialiser le poste
   hosts: devmac
   tasks:
-    - name: Supprimer le profil via le rôle minikube
+    - name: Supprimer le cluster et les profils minikube
       ansible.builtin.import_role:
         name: minikube
         tasks_from: reset
@@ -14,3 +15,7 @@
       ansible.builtin.import_role:
         name: access
         tasks_from: remove
+
+    - name: Nettoyer l'hôte (Docker, ~/.minikube)
+      ansible.builtin.import_role:
+        name: host_cleanup

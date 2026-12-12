@@ -1,0 +1,17 @@
+---
+# Nettoyage complet de l'hôte macOS (appelé par reset.yml). Destructif : données Docker locales incluses.
+- name: Supprimer tous les profils minikube et le dossier ~/.minikube
+  ansible.builtin.command: minikube delete --all --purge
+  register: host_cleanup_minikube
+  failed_when: host_cleanup_minikube.rc != 0 and 'does not exist' not in host_cleanup_minikube.stderr
+  changed_when: host_cleanup_minikube.rc == 0
+
+- name: Supprimer la configuration Docker (~/.docker)
+  ansible.builtin.file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.docker"
+    state: absent
+
+- name: Vider Docker.app de la corbeille
+  ansible.builtin.file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.Trash/Docker.app"
+    state: absent
