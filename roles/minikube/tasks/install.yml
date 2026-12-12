@@ -1,0 +1,17 @@
+---
+- name: Vérifier quelles formules sont déjà installées
+  ansible.builtin.command: "{{ homebrew_bin_dir }}/brew list --formula {{ item }}"
+  loop: "{{ minikube_brew_formulas }}"
+  register: minikube_brew_list
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Installer les formules manquantes
+  ansible.builtin.command: "{{ homebrew_bin_dir }}/brew install {{ item.item }}"
+  loop: "{{ minikube_brew_list.results }}"
+  when: item.rc != 0
+  changed_when: true
+  environment:
+    HOMEBREW_NO_AUTO_UPDATE: "1"
+    PATH: "{{ homebrew_bin_dir }}:/usr/bin:/bin:/usr/sbin:/sbin"

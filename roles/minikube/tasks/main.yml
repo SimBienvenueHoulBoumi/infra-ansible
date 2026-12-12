@@ -1,0 +1,9 @@
+---
+- name: Pré-vérifications de la machine
+  ansible.builtin.import_tasks: preflight.yml
+
+- name: Installation des outils (Homebrew)
+  ansible.builtin.import_tasks: install.yml
+
+- name: Démarrage du cluster minikube
+  ansible.builtin.import_tasks: minikube_start.yml

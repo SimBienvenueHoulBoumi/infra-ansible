@@ -1,0 +1,6 @@
+---
+# Suppression du profil minikube (destructif). Ne s'exécute que sur demande explicite :
+#   ansible-playbook site.yml --tags reset
+- name: Supprimer le profil minikube
+  ansible.builtin.command: "{{ minikube_bin }} delete -p {{ minikube_profile }}"
+  changed_when: true

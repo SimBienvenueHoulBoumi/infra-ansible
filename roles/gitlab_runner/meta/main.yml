@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  role_name: gitlab_runner
+  author: local
+  description: Installe un runner GitLab (executor Kubernetes) avec limites par job et quota de namespace.
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: MacOSX
+      versions:
+        - all
+dependencies: []

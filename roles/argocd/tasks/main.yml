@@ -1,0 +1,16 @@
+---
+- name: Ajouter le dépôt Helm Argo
+  kubernetes.core.helm_repository:
+    name: "{{ argocd_chart_repo_name }}"
+    repo_url: "{{ argocd_chart_repo_url }}"
+
+- name: Installer Argo CD (chart épinglé)
+  kubernetes.core.helm:
+    name: "{{ argocd_release_name }}"
+    chart_ref: "{{ argocd_chart_repo_name }}/argo-cd"
+    chart_version: "{{ argocd_chart_version }}"
+    release_namespace: "{{ argocd_namespace }}"
+    create_namespace: true
+    context: "{{ argocd_kube_context }}"
+    wait: true
+    wait_timeout: 10m

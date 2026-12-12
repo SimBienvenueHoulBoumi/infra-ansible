@@ -1,0 +1,9 @@
+---
+# Point d'entrée unique. Chaque nouveau rôle s'ajoute à la liste `roles`.
+- name: Poste de développement macOS
+  hosts: devmac
+  roles:
+    - role: minikube
+      tags: [minikube]
+    - role: argocd
+      tags: [argocd]

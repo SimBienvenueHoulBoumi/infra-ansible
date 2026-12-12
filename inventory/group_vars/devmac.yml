@@ -1,0 +1,55 @@
+---
+# Variables du groupe devmac. Aucune valeur par défaut n'est définie dans
+# les rôles : tout ce dont un rôle a besoin est déclaré ici.
+
+# Homebrew : /opt/homebrew/bin sur Apple Silicon, /usr/local/bin sur Intel
+homebrew_bin_dir: /opt/homebrew/bin
+
+# Formules Homebrew à installer pour le rôle minikube
+minikube_brew_formulas:
+  - minikube
+  - vfkit
+
+minikube_bin: "{{ homebrew_bin_dir }}/minikube"
+
+# Cluster minikube
+minikube_profile: dev
+minikube_driver: vfkit
+minikube_cpus: 4
+minikube_memory_mb: 16384
+minikube_disk_size: 100g
+minikube_kubernetes_version: v1.33.1
+minikube_container_runtime: docker
+
+# Réservations kubelet et rotation des images : évitent que les jobs CI
+# affament le système ou remplissent le disque de la VM.
+minikube_kubelet_extra:
+  - kubelet.kube-reserved=cpu=500m,memory=1Gi
+  - kubelet.system-reserved=cpu=500m,memory=1Gi
+  - kubelet.image-gc-high-threshold=70
+  - kubelet.image-gc-low-threshold=50
+
+# Argo CD (rôle argocd) : installé sur le cluster du profil minikube
+argocd_kube_context: "{{ minikube_profile }}"
+argocd_namespace: argocd
+argocd_release_name: argocd
+argocd_chart_repo_name: argo
+argocd_chart_repo_url: https://argoproj.github.io/argo-helm
+argocd_chart_version: "10.20.9"
+
+# GitLab Runner (rôle gitlab-runner, non branché tant que GitLab n'existe pas)
+# gitlab_runner_gitlab_url: "<URL de GitLab à renseigner>"
+gitlab_runner_chart_version: "0.95.2"
+gitlab_runner_namespace: gitlab-runner
+gitlab_runner_jobs_namespace: gitlab-jobs
+gitlab_runner_token_secret: gitlab-runner-token
+gitlab_runner_concurrent: 2
+gitlab_runner_job_cpu_request: "250m"
+gitlab_runner_job_cpu_limit: "1"
+gitlab_runner_job_memory_request: "256Mi"
+gitlab_runner_job_memory_limit: "2Gi"
+gitlab_runner_quota_pods: "10"
+gitlab_runner_quota_cpu_requests: "2"
+gitlab_runner_quota_memory_requests: "4Gi"
+gitlab_runner_quota_cpu_limits: "4"
+gitlab_runner_quota_memory_limits: "6Gi"

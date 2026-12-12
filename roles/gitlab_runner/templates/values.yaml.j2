@@ -1,0 +1,16 @@
+gitlabUrl: "{{ gitlab_runner_gitlab_url }}"
+concurrent: {{ gitlab_runner_concurrent }}
+privileged: false
+runners:
+  secret: {{ gitlab_runner_token_secret }}
+  privileged: false
+  config: |
+    [[runners]]
+      limit = {{ gitlab_runner_concurrent }}
+      [runners.kubernetes]
+        namespace = "{{ gitlab_runner_jobs_namespace }}"
+        privileged = false
+        cpu_request = "{{ gitlab_runner_job_cpu_request }}"
+        cpu_limit = "{{ gitlab_runner_job_cpu_limit }}"
+        memory_request = "{{ gitlab_runner_job_memory_request }}"
+        memory_limit = "{{ gitlab_runner_job_memory_limit }}"

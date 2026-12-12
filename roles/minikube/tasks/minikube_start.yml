@@ -1,0 +1,27 @@
+---
+- name: Vérifier l'état du profil minikube
+  ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"
+  register: minikube_status
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Démarrer le cluster minikube avec le driver vfkit
+  ansible.builtin.command: >-
+    {{ minikube_bin }} start
+    -p {{ minikube_profile }}
+    --driver={{ minikube_driver }}
+    --cpus={{ minikube_cpus }}
+    --memory={{ minikube_memory_mb }}
+    --disk-size={{ minikube_disk_size }}
+    --kubernetes-version={{ minikube_kubernetes_version }}
+    --container-runtime={{ minikube_container_runtime }}
+    {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
+  when: minikube_status.rc != 0
+  changed_when: true
+
+- name: Attendre que le nœud soit Ready
+  ansible.builtin.command: >-
+    {{ minikube_bin }} kubectl -p {{ minikube_profile }} --
+    wait --for=condition=Ready node --all --timeout=300s
+  changed_when: false

@@ -1,0 +1,10 @@
+---
+# Réinitialisation destructive du profil minikube (supprime le cluster).
+# Lancement explicite uniquement : ansible-playbook reset.yml
+- name: Supprimer le profil minikube
+  hosts: devmac
+  tasks:
+    - name: Supprimer le profil via le rôle minikube
+      ansible.builtin.import_role:
+        name: minikube
+        tasks_from: reset

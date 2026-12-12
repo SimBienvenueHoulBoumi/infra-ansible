@@ -1,0 +1,29 @@
+---
+- name: Vérifier que la cible est macOS
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['system'] == 'Darwin'
+    fail_msg: "Le rôle minikube (driver vfkit) ne s'exécute que sur macOS."
+
+- name: Lire le support de l'hyperviseur (Hypervisor.framework)
+  ansible.builtin.command: sysctl -n kern.hv_support
+  register: minikube_hv_support
+  changed_when: false
+  check_mode: false
+
+- name: Vérifier que la virtualisation est disponible
+  ansible.builtin.assert:
+    that:
+      - minikube_hv_support.stdout == '1'
+    fail_msg: "kern.hv_support vaut {{ minikube_hv_support.stdout }} : la virtualisation n'est pas disponible."
+
+- name: Vérifier la présence de Homebrew
+  ansible.builtin.stat:
+    path: "{{ homebrew_bin_dir }}/brew"
+  register: minikube_brew_stat
+
+- name: Vérifier que Homebrew est installé
+  ansible.builtin.assert:
+    that:
+      - minikube_brew_stat.stat.exists
+    fail_msg: "Homebrew introuvable dans {{ homebrew_bin_dir }}. Installer Homebrew ou corriger homebrew_bin_dir."

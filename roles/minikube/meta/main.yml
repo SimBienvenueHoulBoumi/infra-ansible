@@ -1,0 +1,12 @@
+---
+galaxy_info:
+  role_name: minikube
+  author: local
+  description: Installe minikube et vfkit via Homebrew, puis démarre un cluster Kubernetes avec le driver vfkit (macOS).
+  license: MIT
+  min_ansible_version: "2.15"
+  platforms:
+    - name: MacOSX
+      versions:
+        - all
+dependencies: []

@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gitlab-jobs-quota
+  namespace: {{ gitlab_runner_jobs_namespace }}
+spec:
+  hard:
+    pods: "{{ gitlab_runner_quota_pods }}"
+    requests.cpu: "{{ gitlab_runner_quota_cpu_requests }}"
+    requests.memory: "{{ gitlab_runner_quota_memory_requests }}"
+    limits.cpu: "{{ gitlab_runner_quota_cpu_limits }}"
+    limits.memory: "{{ gitlab_runner_quota_memory_limits }}"
