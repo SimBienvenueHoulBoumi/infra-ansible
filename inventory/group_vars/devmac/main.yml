@@ -390,8 +390,20 @@ gitlab_ci_variables:
   - { key: NEXUS_USER, value: "{{ nexus_ci_user }}", masked: true }
   - { key: NEXUS_PASSWORD, value: "{{ nexus_ci_password }}", masked: true }
 
-# Sonde de processus (devzonectl reap, lancée à chaque passage de la surveillance) : un « minikube start » plus vieux
+# Sonde reaper (devzone-probes, lancée à chaque passage de la surveillance) : un « minikube start » plus vieux
 # que reaper_max_start_age est considéré bloqué ; un tunnel SSH minikube orphelin (qui ne porte plus le port de
 # l'API) est fermé s'il a plus de reaper_tunnel_grace. Durées au format Go.
 reaper_max_start_age: 20m
 reaper_tunnel_grace: 5m
+
+# Sondes (dépôt séparé devzone-probes, une sonde par paquet) : version épinglée par un tag, compilée et
+# configurée par le rôle probes. Mettre à jour = publier un tag dans devzone-probes puis changer probes_version.
+probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
+probes_version: v0.1.0
+probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
+probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
+probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
+probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
+# Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
+probes_at_login: [cluster]
+probes_periodic: [reaper, http]

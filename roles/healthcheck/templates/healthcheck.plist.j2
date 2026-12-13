@@ -7,10 +7,13 @@
   <string>{{ healthcheck_label }}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{{ devzonectl_bin }}</string>
+    <string>{{ probes_bin }}</string>
     <string>-config</string>
-    <string>{{ devzonectl_config }}</string>
-    <string>health</string>
+    <string>{{ probes_config }}</string>
+    <string>run</string>
+{% for p in probes_periodic %}
+    <string>{{ p }}</string>
+{% endfor %}
   </array>
   <key>StartInterval</key>
   <integer>{{ healthcheck_interval_seconds }}</integer>

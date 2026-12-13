@@ -1,13 +1,32 @@
 ---
 - name: Vérifier l'état du profil minikube
-  ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"
+  ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }} -o json"
   register: minikube_status
   changed_when: false
   failed_when: false
   check_mode: false
 
+# Même règle que la sonde cluster (devzone-probes) : démarrer seulement si la VM est arrêtée. Un minikube start sur
+# une VM en marche (driver qemu) peut réinitialiser le cluster et effacer ses données ; l'API peut paraître arrêtée
+# alors qu'elle répond (décalage de ports). Sortie non JSON (profil absent) = VM arrêtée.
+- name: Lire l'état de la VM
+  ansible.builtin.set_fact:
+    minikube_vm_running: "{{ minikube_status.stdout is search('\"Host\":\"Running\"') }}"
+    minikube_healthy: >-
+      {{ minikube_status.stdout is search('\"Host\":\"Running\"')
+         and minikube_status.stdout is search('\"Kubelet\":\"Running\"')
+         and minikube_status.stdout is search('\"APIServer\":\"Running\"') }}
+
+- name: Refuser de relancer une VM en marche mais dégradée
+  ansible.builtin.fail:
+    msg: >-
+      La VM {{ minikube_profile }} tourne mais minikube la voit dégradée ({{ minikube_status.stdout }}).
+      Un minikube start pourrait réinitialiser le cluster : rien n'est relancé. Pour repartir proprement :
+      ansible-playbook rebuild.yml -K (sauvegarde, suppression, recréation, restauration).
+  when: minikube_vm_running and not minikube_healthy
+
 - name: Démarrer le cluster minikube
-  when: minikube_status.rc != 0
+  when: not minikube_vm_running
   block:
     - name: Lancer minikube start (durée maximale minikube_start_timeout)
       ansible.builtin.command: >-

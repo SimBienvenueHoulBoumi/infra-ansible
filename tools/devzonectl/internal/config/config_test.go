@@ -19,8 +19,6 @@ func write(t *testing.T, s string) string {
 const valid = `
 kubeContext: devzone
 caFile: /tmp/ca.crt
-stateDir: /tmp/state
-health: {urls: [https://a]}
 backup:
   dir: /tmp/b
   keep: 7

@@ -1,0 +1,63 @@
+---
+# Sondes de la plateforme (dépôt séparé devzone-probes) : récupère la version épinglée dans l'inventaire
+# (probes_version, un tag), la compile, puis génère sa configuration (une section par sonde).
+# Mettre à jour les sondes = publier un tag dans devzone-probes, puis changer probes_version.
+
+- name: Créer les dossiers des sources et des outils
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ probes_src_dir | dirname }}"
+    - "{{ autonomy_bin_dir }}"
+
+- name: Récupérer la version épinglée des sondes
+  ansible.builtin.git:
+    repo: "{{ probes_repo }}"
+    dest: "{{ probes_src_dir }}"
+    version: "{{ probes_version }}"
+    depth: 1
+    single_branch: true
+
+- name: Lire l'empreinte du binaire actuel
+  ansible.builtin.stat:
+    path: "{{ probes_bin }}"
+    checksum_algorithm: sha256
+  register: probes_before
+
+- name: Compiler les sondes
+  ansible.builtin.command:
+    cmd: "{{ go_bin }} build -trimpath -o {{ probes_bin }} ./cmd/devzone-probes"
+    chdir: "{{ probes_src_dir }}"
+  environment:
+    CGO_ENABLED: "0"
+  changed_when: false
+
+- name: Lire l'empreinte du binaire compilé
+  ansible.builtin.stat:
+    path: "{{ probes_bin }}"
+    checksum_algorithm: sha256
+  register: probes_after
+
+- name: Signaler un nouveau binaire
+  ansible.builtin.debug:
+    msg: "devzone-probes mis à jour ({{ probes_version }})"
+  changed_when: true
+  when: not probes_before.stat.exists or probes_before.stat.checksum != probes_after.stat.checksum
+
+- name: Générer la configuration des sondes
+  ansible.builtin.template:
+    src: probes.yaml.j2
+    dest: "{{ probes_config }}"
+    mode: "0600"
+
+- name: Vérifier que chaque sonde lancée par les LaunchAgents est configurée
+  ansible.builtin.command: "{{ probes_bin }} -config {{ probes_config }} list"
+  register: probes_list
+  changed_when: false
+  check_mode: false
+  failed_when: >-
+    probes_list.rc != 0 or
+    (probes_at_login + probes_periodic) | reject('in', probes_list.stdout_lines | select('search', '\tconfigurée$')
+      | map('split', '\t') | map('first') | list) | list | length > 0
