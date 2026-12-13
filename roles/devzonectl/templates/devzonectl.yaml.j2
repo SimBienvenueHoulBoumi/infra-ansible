@@ -3,6 +3,9 @@ kubeContext: {{ minikube_profile }}
 cluster:
   minikube: {{ minikube_bin }}
   profile: {{ minikube_profile }}
+reaper:
+  maxStartAge: {{ reaper_max_start_age }}
+  tunnelGrace: {{ reaper_tunnel_grace }}
 caFile: {{ certs_ca_file }}
 stateDir: {{ autonomy_log_dir }}/health
 health:

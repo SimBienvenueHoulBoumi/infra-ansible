@@ -16,6 +16,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,6 +28,7 @@ import (
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/httpx"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/notify"
+	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/reaper"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/verify"
 )
 
@@ -42,7 +45,7 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : cluster-up | health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
+		return errors.New("commande attendue : cluster-up | reap | health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -51,7 +54,13 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 	switch args[0] {
 	case "cluster-up":
 		return runClusterUp(ctx, cfg)
+	case "reap":
+		return runReap(ctx, cfg)
 	case "health":
+		// Sonde de processus à chaque passage de la surveillance ; son échec n'empêche pas les contrôles HTTP.
+		if err := runReap(ctx, cfg); err != nil {
+			fmt.Fprintln(os.Stderr, "sonde de processus :", err)
+		}
 		return runHealth(ctx, cfg)
 	case "backup":
 		return runBackup(ctx, cfg)
@@ -87,6 +96,49 @@ func runClusterUp(ctx context.Context, cfg *config.Config) error {
 	}
 	fmt.Printf("%s cluster %s : %s\n", time.Now().Format("2006-01-02 15:04:05"), c.Profile,
 		map[bool]string{true: "démarré", false: "déjà en marche, rien à faire"}[started])
+	return nil
+}
+
+// runReap arrête les processus devzone morts ou bloqués et signale les zombies.
+func runReap(ctx context.Context, cfg *config.Config) error {
+	maxStart, err := time.ParseDuration(cfg.Reaper.MaxStartAge)
+	if err != nil {
+		return fmt.Errorf("reaper.maxStartAge : %w", err)
+	}
+	grace, err := time.ParseDuration(cfg.Reaper.TunnelGrace)
+	if err != nil {
+		return fmt.Errorf("reaper.tunnelGrace : %w", err)
+	}
+	me, err := user.Current()
+	if err != nil {
+		return err
+	}
+	procs, err := reaper.Processes(ctx)
+	if err != nil {
+		return err
+	}
+	ports, err := reaper.ListeningPorts(ctx, me.Username)
+	if err != nil {
+		return err
+	}
+	rep := reaper.Analyze(procs, reaper.Rules{User: me.Username, Profile: cfg.Cluster.Profile, MaxStartAge: maxStart,
+		TunnelGrace: grace, APIPort: reaper.APIPort(cfg.KubeContext), ListeningPort: ports})
+	now := time.Now().Format("2006-01-02 15:04:05")
+	var stopped []string
+	for _, a := range rep.Kill {
+		if err := reaper.Stop(a.PID, 5*time.Second); err != nil {
+			fmt.Printf("%s ÉCHEC arrêt %d (%s) : %v\n", now, a.PID, a.Reason, err)
+			continue
+		}
+		fmt.Printf("%s arrêté %d : %s\n", now, a.PID, a.Reason)
+		stopped = append(stopped, strconv.Itoa(a.PID))
+	}
+	for _, z := range rep.Zombies {
+		fmt.Printf("%s zombie %d (parent %d) : %s\n", now, z.PID, z.PPID, z.Command)
+	}
+	if len(stopped) > 0 || len(rep.Zombies) > 0 {
+		_ = notify.MacOS("devzone", fmt.Sprintf("Sonde : %d processus arrêté(s), %d zombie(s)", len(stopped), len(rep.Zombies)))
+	}
 	return nil
 }
 
