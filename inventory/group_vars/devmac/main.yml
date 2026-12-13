@@ -63,24 +63,40 @@ argocd_chart_repo_name: devzone-argo
 argocd_chart_repo_url: https://argoproj.github.io/argo-helm
 argocd_chart_version: "10.20.9"
 
-# GitLab Runner (rôle gitlab-runner, non branché tant que GitLab n'existe pas)
-# gitlab_runner_gitlab_url: "<URL de GitLab à renseigner>"
+# GitLab Runner (rôle gitlab_runner, executor Kubernetes) : protections contre la saturation de la VM (8 cœurs,
+# 24 Go ; la plateforme en garde la majeure partie). Les jobs au-delà de concurrent attendent dans la file GitLab.
 gitlab_runner_chart_version: "0.95.2"
 gitlab_runner_chart_repo_name: devzone-gitlab
 gitlab_runner_chart_repo_url: https://charts.gitlab.io
 gitlab_runner_namespace: gitlab-runner
 gitlab_runner_jobs_namespace: gitlab-jobs
 gitlab_runner_token_secret: gitlab-runner-token
+gitlab_runner_description: devzone-kubernetes
 gitlab_runner_concurrent: 2
-gitlab_runner_job_cpu_request: "250m"
-gitlab_runner_job_cpu_limit: "1"
-gitlab_runner_job_memory_request: "256Mi"
-gitlab_runner_job_memory_limit: "2Gi"
+# Conteneur de build d'un job (maximum par conteneur, appliqué aussi par le LimitRange)
+gitlab_runner_job_cpu_request: "500m"
+gitlab_runner_job_cpu_limit: "2"
+gitlab_runner_job_memory_request: "512Mi"
+gitlab_runner_job_memory_limit: "3Gi"
+# Conteneur helper (clone, cache, artefacts) ; sert aussi de valeur par défaut aux conteneurs sans limites
+gitlab_runner_helper_cpu_request: "100m"
+gitlab_runner_helper_cpu_limit: "500m"
+gitlab_runner_helper_memory_request: "128Mi"
+gitlab_runner_helper_memory_limit: "256Mi"
+# Services d'un job (bases de test…)
+gitlab_runner_service_cpu_request: "100m"
+gitlab_runner_service_cpu_limit: "1"
+gitlab_runner_service_memory_request: "128Mi"
+gitlab_runner_service_memory_limit: "1Gi"
+# Enveloppe totale de tous les jobs (ResourceQuota)
 gitlab_runner_quota_pods: "10"
 gitlab_runner_quota_cpu_requests: "2"
 gitlab_runner_quota_memory_requests: "4Gi"
-gitlab_runner_quota_cpu_limits: "4"
-gitlab_runner_quota_memory_limits: "6Gi"
+gitlab_runner_quota_cpu_limits: "6"
+gitlab_runner_quota_memory_limits: "10Gi"
+# Priorité des jobs : sous la plateforme (0), sans préemption
+gitlab_runner_priority_class: gitlab-ci-jobs
+gitlab_runner_priority_value: -100
 
 # Namespaces surveillés par Argo CD (en plus d'argocd) : devzone-argocd contient
 # les Applications générées par devzone, qu'on ne modifie pas à la main.
@@ -399,11 +415,17 @@ reaper_tunnel_grace: 5m
 # Sondes (dépôt séparé devzone-probes, une sonde par paquet) : version épinglée par un tag, compilée et
 # configurée par le rôle probes. Mettre à jour = publier un tag dans devzone-probes puis changer probes_version.
 probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
-probes_version: v0.1.0
+probes_version: v0.2.0
 probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
-probes_periodic: [reaper, http]
+probes_periodic: [reaper, http, load]
+# Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
+# load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
+load_cpu_percent: 85
+load_memory_percent: 85
+load_max_pending_jobs: 2
+load_sustained: 3

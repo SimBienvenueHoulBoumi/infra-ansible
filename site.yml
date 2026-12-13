@@ -51,3 +51,5 @@
     # En dernier : le plus lourd ; un échec ne bloque ni le démarrage auto, ni la surveillance, ni les sauvegardes
     - role: gitlab
       tags: [gitlab]
+    - role: gitlab_runner
+      tags: [gitlab_runner]

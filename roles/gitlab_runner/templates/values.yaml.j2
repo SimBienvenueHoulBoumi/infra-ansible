@@ -1,16 +1,36 @@
-gitlabUrl: "{{ gitlab_runner_gitlab_url }}"
+gitlabUrl: "https://{{ gitlab_host }}/"
+# Nombre maximal de jobs simultanés sur ce runner : les suivants attendent dans la file GitLab
 concurrent: {{ gitlab_runner_concurrent }}
-privileged: false
+checkInterval: 10
+certsSecretName: gitlab-runner-certs
+rbac:
+  create: true
+serviceAccount:
+  create: true
+  name: gitlab-runner
+# Le gestionnaire du runner lui-même reste petit
+resources:
+  requests: {cpu: 50m, memory: 64Mi}
+  limits: {cpu: 250m, memory: 256Mi}
 runners:
   secret: {{ gitlab_runner_token_secret }}
-  privileged: false
   config: |
     [[runners]]
       limit = {{ gitlab_runner_concurrent }}
       [runners.kubernetes]
         namespace = "{{ gitlab_runner_jobs_namespace }}"
         privileged = false
+        priority_class_name = "{{ gitlab_runner_priority_class }}"
+        poll_timeout = 600
         cpu_request = "{{ gitlab_runner_job_cpu_request }}"
         cpu_limit = "{{ gitlab_runner_job_cpu_limit }}"
         memory_request = "{{ gitlab_runner_job_memory_request }}"
         memory_limit = "{{ gitlab_runner_job_memory_limit }}"
+        helper_cpu_request = "{{ gitlab_runner_helper_cpu_request }}"
+        helper_cpu_limit = "{{ gitlab_runner_helper_cpu_limit }}"
+        helper_memory_request = "{{ gitlab_runner_helper_memory_request }}"
+        helper_memory_limit = "{{ gitlab_runner_helper_memory_limit }}"
+        service_cpu_request = "{{ gitlab_runner_service_cpu_request }}"
+        service_cpu_limit = "{{ gitlab_runner_service_cpu_limit }}"
+        service_memory_request = "{{ gitlab_runner_service_memory_request }}"
+        service_memory_limit = "{{ gitlab_runner_service_memory_limit }}"

@@ -1,25 +1,21 @@
 # Rôle gitlab_runner
 
-Runner GitLab en executor Kubernetes : chaque job est un pod borné, sans privilège.
+Runner GitLab en executor Kubernetes : chaque job est un pod borné, sans privilège, dans `gitlab_runner_jobs_namespace`.
 
-## Variables (dans `inventory/group_vars/devmac.yml`, à compléter)
+## Protections contre la saturation
 
-| Variable | Rôle |
-|---|---|
-| `gitlab_runner_gitlab_url` | URL de GitLab (à fournir une fois GitLab installé) |
-| `gitlab_runner_chart_version` | Version du chart `gitlab/gitlab-runner` (0.95.2 vérifiée) |
-| `gitlab_runner_namespace` / `gitlab_runner_jobs_namespace` | Namespace du runner et des jobs |
-| `gitlab_runner_token_secret` | Nom du secret contenant le token |
-| `gitlab_runner_concurrent` | Nombre de jobs simultanés |
-| `gitlab_runner_job_*` | Requêtes et limites CPU/mémoire par job |
-| `gitlab_runner_quota_*` | Plafond total du namespace des jobs |
+| Protection | Effet | Variables |
+|---|---|---|
+| `concurrent` | nombre maximal de jobs simultanés, les suivants attendent dans la file GitLab | `gitlab_runner_concurrent` |
+| Requêtes et limites par conteneur | build, helper et services sont bornés | `gitlab_runner_job_*`, `gitlab_runner_helper_*`, `gitlab_runner_service_*` |
+| `LimitRange` | valeurs par défaut et maximum par conteneur | mêmes variables |
+| `ResourceQuota` | enveloppe totale des jobs, le reste de la VM est garanti à la plateforme | `gitlab_runner_quota_*` |
+| `PriorityClass` basse sans préemption | en cas de manque, la plateforme passe avant les jobs | `gitlab_runner_priority_*` |
 
-## Secret
+La sonde `load` (dépôt `devzone-probes`) observe l'occupation du nœud et la file des jobs, et alerte en cas de
+saturation durable : elle aide à régler ces valeurs.
 
-Le token est lu depuis la variable d'environnement `GITLAB_RUNNER_TOKEN` au moment du run.
-Il n'est jamais écrit dans Git.
+## Jeton
 
-## Statut
-
-Non branché dans `site.yml`. Avant de l'activer : GitLab doit répondre, et le mécanisme de token
-(runner authentication token, GitLab 16+) doit être vérifié sur la version déployée.
+Créé par l'API GitLab (runner d'instance) avec le jeton d'API du coffre, rangé dans un secret Kubernetes, vérifié à
+chaque passage (`/api/v4/runners/verify`) et recréé s'il n'est plus valide (ex. après une restauration).

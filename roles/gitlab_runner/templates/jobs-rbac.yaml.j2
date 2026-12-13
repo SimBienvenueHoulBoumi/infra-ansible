@@ -1,0 +1,36 @@
+# Droits du runner limités au namespace des jobs (ce dont l'executor Kubernetes a besoin, rien de plus).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gitlab-runner-jobs
+  namespace: {{ gitlab_runner_jobs_namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [pods, secrets, configmaps, services]
+    verbs: [create, delete, get, list, watch, update, patch]
+  - apiGroups: [""]
+    resources: [pods/exec, pods/attach]
+    verbs: [create, get, patch, delete]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list, watch]
+  - apiGroups: [""]
+    resources: [serviceaccounts]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-jobs
+  namespace: {{ gitlab_runner_jobs_namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gitlab-runner-jobs
+subjects:
+  - kind: ServiceAccount
+    name: gitlab-runner
+    namespace: {{ gitlab_runner_namespace }}
