@@ -422,10 +422,26 @@ probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
-probes_periodic: [reaper, http, load]
+probes_periodic: [cluster, reaper, http, load]
 # Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
 # load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
 load_cpu_percent: 85
 load_memory_percent: 85
 load_max_pending_jobs: 2
 load_sustained: 3
+
+# Accès à Traefik depuis le Mac, en deux parties pour que root n'exécute ni ne lise rien de l'utilisateur :
+#   - relais root (LaunchDaemon, sonde tcpproxy, Go pur) : 127.0.0.1:80/443 → ports non privilégiés ci-dessous ;
+#   - transfert utilisateur (LaunchAgent, sonde portforward) : kubectl port-forward sur ces ports, vérifié par TLS
+#     et relancé s'il est cassé.
+access_root_bin_dir: /usr/local/libexec/devzone
+access_root_conf_dir: /usr/local/etc/devzone
+access_probes_bin: "{{ access_root_bin_dir }}/devzone-probes"
+access_proxy_config: "{{ access_root_conf_dir }}/tcpproxy.yaml"
+access_forward_http_port: 18080
+access_forward_https_port: 18443
+access_forward_check_host: "{{ traefik_dashboard_host }}"
+access_forward_interval: 15s
+access_forward_start_grace: 20s
+access_forward_failures: 3
+portforward_label: dev.devzone.portforward
