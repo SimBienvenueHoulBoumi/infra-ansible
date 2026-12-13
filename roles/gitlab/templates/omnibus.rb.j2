@@ -1,0 +1,53 @@
+# Configuration Omnibus de GitLab (secret Kubernetes gitlab-omnibus) : générée par Ansible, jamais dans Git.
+external_url 'https://{{ gitlab_host }}'
+# TLS terminé par Traefik : GitLab sert en HTTP derrière lui.
+nginx['listen_port'] = 80
+nginx['listen_https'] = false
+nginx['real_ip_trusted_addresses'] = ['10.0.0.0/8']
+nginx['real_ip_header'] = 'X-Forwarded-For'
+letsencrypt['enable'] = false
+gitlab_rails['trusted_proxies'] = ['10.0.0.0/8']
+gitlab_rails['monitoring_whitelist'] = ['127.0.0.0/8', '10.0.0.0/8']
+# Base PostgreSQL externe (CloudNativePG).
+postgresql['enable'] = false
+gitlab_rails['db_adapter'] = 'postgresql'
+gitlab_rails['db_encoding'] = 'unicode'
+gitlab_rails['db_host'] = 'gitlab-db-rw.{{ gitlab_namespace }}.svc.cluster.local'
+gitlab_rails['db_port'] = 5432
+gitlab_rails['db_database'] = 'gitlabhq_production'
+gitlab_rails['db_username'] = '{{ gitlab_db_user }}'
+gitlab_rails['db_password'] = '{{ gitlab_db_password }}'
+gitlab_rails['db_sslmode'] = 'require'
+# Harbor est le registre ; pas d'agent Kubernetes ni de supervision interne (économie de mémoire).
+gitlab_rails['registry_enabled'] = false
+registry['enable'] = false
+gitlab_kas['enable'] = false
+prometheus_monitoring['enable'] = false
+puma['worker_processes'] = {{ gitlab_puma_workers }}
+sidekiq['concurrency'] = {{ gitlab_sidekiq_concurrency }}
+# Connexion par Zitadel (OIDC). Le projet Zitadel « {{ gitlab_zitadel_project }} » refuse les comptes sans rôle GitLab.
+gitlab_rails['omniauth_enabled'] = true
+gitlab_rails['omniauth_allow_single_sign_on'] = ['openid_connect']
+gitlab_rails['omniauth_block_auto_created_users'] = false
+gitlab_rails['omniauth_auto_link_user'] = ['openid_connect']
+gitlab_rails['omniauth_providers'] = [
+  {
+    name: 'openid_connect',
+    label: 'Zitadel',
+    args: {
+      name: 'openid_connect',
+      scope: ['openid', 'profile', 'email'],
+      response_type: 'code',
+      issuer: 'https://{{ identity_host }}',
+      discovery: true,
+      client_auth_method: 'basic',
+      uid_field: 'preferred_username',
+      pkce: true,
+      client_options: {
+        identifier: '{{ gitlab_oidc_client_id }}',
+        secret: '{{ gitlab_oidc_client_secret }}',
+        redirect_uri: 'https://{{ gitlab_host }}/users/auth/openid_connect/callback'
+      }
+    }
+  }
+]

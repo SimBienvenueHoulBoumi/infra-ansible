@@ -1,0 +1,82 @@
+---
+# Portail Homepage (https://devzone.localhost) : liste automatiquement les applications exposées.
+# 1. Règle Kyverno : tout nouvel Ingress / IngressRoute reçoit gethomepage.dev/enabled et un groupe
+#    égal à son namespace, sauf s'il porte déjà l'annotation (choix explicite respecté).
+# 2. Homepage lit les Ingress et IngressRoute du cluster (droits en lecture seule).
+- name: Annoter automatiquement les routes pour le portail (Kyverno)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: policies.kyverno.io/v1
+      kind: MutatingPolicy
+      metadata:
+        name: homepage-auto-discovery
+      spec:
+        failurePolicy: Ignore
+        matchConstraints:
+          resourceRules:
+            - apiGroups: [networking.k8s.io]
+              apiVersions: [v1]
+              operations: [CREATE, UPDATE]
+              resources: [ingresses]
+            - apiGroups: [traefik.io]
+              apiVersions: [v1alpha1]
+              operations: [CREATE, UPDATE]
+              resources: [ingressroutes]
+        matchConditions:
+          - name: hors-portail
+            expression: "object.metadata.namespace != '{{ portal_namespace }}'"
+          - name: pas-deja-annote
+            expression: "!has(object.metadata.annotations) || !('gethomepage.dev/enabled' in object.metadata.annotations)"
+        mutations:
+          - patchType: ApplyConfiguration
+            applyConfiguration:
+              expression: >-
+                Object{metadata: Object.metadata{annotations: {"gethomepage.dev/enabled": "true",
+                "gethomepage.dev/group": string(object.metadata.namespace)}}}
+
+- name: Ajouter le dépôt Helm Homepage
+  kubernetes.core.helm_repository:
+    name: "{{ portal_chart_repo_name }}"
+    repo_url: "{{ portal_chart_repo_url }}"
+
+- name: Installer Homepage (chart épinglé)
+  kubernetes.core.helm:
+    name: homepage
+    chart_ref: "{{ portal_chart_repo_name }}/homepage"
+    chart_version: "{{ portal_chart_version }}"
+    release_namespace: "{{ portal_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 5m
+    values:
+      enableRbac: true
+      serviceAccount:
+        create: true
+        name: homepage
+      env:
+        - name: HOMEPAGE_ALLOWED_HOSTS
+          value: "{{ portal_host }}"
+      config:
+        bookmarks: []
+        services: []
+        widgets: []
+        settings:
+          title: devzone
+        kubernetes:
+          mode: cluster
+          ingress: true
+          traefik: true
+      ingress:
+        main:
+          enabled: true
+          ingressClassName: traefik
+          annotations:
+            # Connexion Zitadel obligatoire et rôle « portail » exigé (rôle sso)
+            traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-portail@kubernetescrd"
+          hosts:
+            - host: "{{ portal_host }}"
+              paths:
+                - path: /
+                  pathType: Prefix

@@ -1,0 +1,47 @@
+---
+# Kyverno et politique d'exposition : tout accès depuis l'extérieur passe par Traefik.
+- name: Ajouter le dépôt Helm Kyverno
+  kubernetes.core.helm_repository:
+    name: "{{ policies_chart_repo_name }}"
+    repo_url: "{{ policies_chart_repo_url }}"
+
+- name: Installer Kyverno (chart épinglé, CRD inclus)
+  kubernetes.core.helm:
+    name: kyverno
+    chart_ref: "{{ policies_chart_repo_name }}/kyverno"
+    chart_version: "{{ policies_chart_version }}"
+    release_namespace: "{{ policies_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 10m
+
+- name: Interdire les Service NodePort et LoadBalancer
+  # Kyverno 1.20 n'accepte plus les ClusterPolicy (kyverno.io) : format ValidatingPolicy en CEL.
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: policies.kyverno.io/v1
+      kind: ValidatingPolicy
+      metadata:
+        name: restrict-service-types
+        annotations:
+          policies.kyverno.io/title: Exposition uniquement via Traefik
+      spec:
+        validationActions: [Deny]
+        matchConstraints:
+          resourceRules:
+            - apiGroups: [""]
+              apiVersions: [v1]
+              operations: [CREATE, UPDATE]
+              resources: [services]
+          namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: NotIn
+                values: [kube-system, "{{ policies_namespace }}"]
+        validations:
+          - expression: "!has(object.spec.type) || !(object.spec.type in ['NodePort', 'LoadBalancer'])"
+            message: >-
+              Service NodePort et LoadBalancer interdits : exposer l'application
+              par un Ingress (classe traefik) ou un IngressRoute.

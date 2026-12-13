@@ -1,0 +1,36 @@
+---
+# Nettoyage complet de l'hôte macOS (appelé par reset.yml). Destructif : données Docker locales incluses.
+- name: Supprimer tous les profils minikube et le dossier ~/.minikube
+  ansible.builtin.command: minikube delete --all --purge
+  register: host_cleanup_minikube
+  failed_when: host_cleanup_minikube.rc != 0 and 'does not exist' not in host_cleanup_minikube.stderr
+  changed_when: host_cleanup_minikube.rc == 0
+
+- name: Supprimer la configuration Docker (~/.docker)
+  ansible.builtin.file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.docker"
+    state: absent
+
+- name: Vider Docker.app de la corbeille
+  ansible.builtin.file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.Trash/Docker.app"
+    state: absent
+
+- name: Arrêter et retirer les LaunchAgents devzone (démarrage, surveillance, sauvegarde)
+  ansible.builtin.command: "launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ item }}"
+  loop: ["{{ autostart_label }}", "{{ healthcheck_label }}", "{{ backups_label }}"]
+  register: host_cleanup_agents
+  failed_when: false
+  changed_when: host_cleanup_agents.rc == 0
+
+- name: Supprimer les LaunchAgents, devzonectl et sa configuration (les sauvegardes sont gardées)
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ autonomy_agents_dir }}/{{ autostart_label }}.plist"
+    - "{{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist"
+    - "{{ autonomy_agents_dir }}/{{ backups_label }}.plist"
+    - "{{ devzonectl_bin }}"
+    - "{{ devzonectl_config }}"
+    - "{{ autonomy_log_dir }}/health"

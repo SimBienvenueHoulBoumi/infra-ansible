@@ -1,6 +1,8 @@
 ---
-# Suppression du profil minikube (destructif). Ne s'exécute que sur demande explicite :
-#   ansible-playbook site.yml --tags reset
-- name: Supprimer le profil minikube
-  ansible.builtin.command: "{{ minikube_bin }} delete -p {{ minikube_profile }}"
-  changed_when: true
+# Suppression de tous les profils minikube et de ~/.minikube (destructif).
+# Appelé par reset.yml, jamais par site.yml.
+- name: Supprimer tous les profils minikube
+  ansible.builtin.command: "{{ minikube_bin }} delete --all --purge"
+  register: minikube_reset_result
+  failed_when: minikube_reset_result.rc != 0 and 'does not exist' not in minikube_reset_result.stderr
+  changed_when: minikube_reset_result.rc == 0

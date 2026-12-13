@@ -1,0 +1,269 @@
+---
+# Configuration de Nexus par son API REST (idempotente : rien n'est recréé s'il existe déjà).
+
+- name: Préparer l'accès à l'API Nexus
+  ansible.builtin.set_fact:
+    nexus_api: "https://{{ nexus_host }}/service/rest/v1"
+
+- name: Attendre que Nexus accepte les écritures
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/status/writable"
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_writable
+  until: nexus_writable.status == 200
+  retries: 60
+  delay: 10
+
+- name: Lire l'état de l'accès anonyme
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/anonymous"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_anonymous
+  no_log: true
+
+- name: Interdire l'accès anonyme
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/anonymous"
+    method: PUT
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { enabled: false, userId: anonymous, realmName: NexusAuthorizingRealm }
+  when: nexus_anonymous.json.enabled
+  changed_when: true
+  no_log: true
+
+- name: Lire l'état du contrat de licence (EULA)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/system/eula"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_eula
+  no_log: true
+
+- name: Accepter le contrat de licence (seulement si nexus_accept_eula est vrai dans l'inventaire)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/system/eula"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { accepted: true, disclaimer: "{{ nexus_eula.json.disclaimer }}" }
+    status_code: [200, 204]
+  when: nexus_accept_eula and not nexus_eula.json.accepted
+  changed_when: true
+  no_log: true
+
+- name: Signaler que le contrat n'est pas accepté (registre Docker et autres fonctions bloqués)
+  ansible.builtin.debug:
+    msg: >-
+      Contrat de licence Nexus non accepté : le registre Docker et d'autres fonctions sont bloqués (403).
+      Lire https://links.sonatype.com/products/nxrm/ce-eula puis passer nexus_accept_eula à true.
+  when: not nexus_accept_eula and not nexus_eula.json.accepted
+
+- name: Lire les capacités de Nexus
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/capabilities"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_capabilities
+  no_log: true
+
+- name: Déclarer l'URL publique de Nexus (exigée par le routage par chemin du registre Docker)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/capabilities"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      type: baseurl
+      enabled: true
+      properties: { url: "https://{{ nexus_host }}", force: "false" }
+    status_code: [200, 201]
+  when: nexus_capabilities.json | selectattr('type', 'equalto', 'baseurl') | list | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Lire les realms actifs
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/realms/active"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_realms_active
+  no_log: true
+
+- name: Activer les realms (jetons Docker et npm)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/realms/active"
+    method: PUT
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: "{{ nexus_realms }}"
+    status_code: [204]
+  when: nexus_realms_active.json != nexus_realms
+  changed_when: true
+  no_log: true
+
+- name: Lister les dépôts existants
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_existing
+  no_log: true
+
+- name: Créer les dépôts manquants
+  vars:
+    nexus_storage: { blobStoreName: default, strictContentTypeValidation: true }
+    nexus_body_base:
+      name: "{{ item.name }}"
+      online: true
+      storage: "{{ nexus_storage | combine({'writePolicy': 'ALLOW_ONCE'} if item.kind == 'hosted' else {}) }}"
+    nexus_body_kind: >-
+      {{ {'proxy': {'remoteUrl': item.remote, 'contentMaxAge': 1440, 'metadataMaxAge': 1440},
+          'negativeCache': {'enabled': true, 'timeToLive': 1440},
+          'httpClient': {'blocked': false, 'autoBlock': true}} if item.kind == 'proxy'
+         else {'group': {'memberNames': item.members}} if item.kind == 'group' else {} }}
+    nexus_body_format: >-
+      {{ {'maven': {'versionPolicy': 'RELEASE', 'layoutPolicy': 'STRICT', 'contentDisposition': 'INLINE'}}
+           if item.format == 'maven' and item.kind != 'group'
+         else {'docker': {'v1Enabled': false, 'forceBasicAuth': true, 'pathEnabled': true}}
+           | combine({'dockerProxy': {'indexType': 'HUB'}} if item.kind == 'proxy' else {})
+           if item.format == 'docker'
+         else {} }}
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories/{{ item.format }}/{{ item.kind }}"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: "{{ nexus_body_base | combine(nexus_body_kind, nexus_body_format) }}"
+    status_code: [201]
+  loop: "{{ nexus_repositories }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (nexus_existing.json | map(attribute='name') | list)
+  changed_when: true
+
+- name: Retirer les dépôts créés d'office par Nexus (doublons de la convention du projet)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories/{{ item }}"
+    method: DELETE
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ nexus_default_repositories_removed }}"
+  when: item in (nexus_existing.json | map(attribute='name') | list)
+  changed_when: true
+  no_log: true
+
+- name: Lire les contrôles de santé de Nexus
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/status/check"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_health
+  no_log: true
+
+- name: Rechiffrer les secrets de Nexus avec la clé propre (si la clé par défaut est encore utilisée)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/secrets/encryption/re-encrypt"
+    method: PUT
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { secretKeyId: "{{ nexus_secret_key_id }}" }
+    status_code: [200, 202]
+  when: not nexus_health.json['Default Secret Encryption Key'].healthy
+  changed_when: true
+  no_log: true
+
+- name: Lire le rôle CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles/{{ nexus_ci_role }}"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  register: nexus_ci_role_current
+  no_log: true
+
+- name: Créer le rôle CI (lire et publier, jamais supprimer)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      id: "{{ nexus_ci_role }}"
+      name: "{{ nexus_ci_role }}"
+      description: Intégration continue GitLab
+      privileges: "{{ nexus_ci_privileges }}"
+      roles: []
+  when: nexus_ci_role_current.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Chercher le compte CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users?userId={{ nexus_ci_user }}"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_ci_user_search
+  no_log: true
+
+- name: Créer le compte CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      userId: "{{ nexus_ci_user }}"
+      firstName: GitLab
+      lastName: CI
+      emailAddress: "{{ nexus_ci_user }}@{{ devzone_domain }}"
+      password: "{{ nexus_ci_password }}"
+      status: active
+      roles: ["{{ nexus_ci_role }}"]
+  when: nexus_ci_user_search.json | selectattr('userId', 'equalto', nexus_ci_user) | list | length == 0
+  changed_when: true
+  no_log: true

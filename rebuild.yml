@@ -1,0 +1,28 @@
+---
+# Reconstruction complète, en une seule commande et une seule saisie du mot de passe sudo :
+# sauvegarde de l'existant, suppression (reset.yml), réinstallation (site.yml) avec restauration automatique.
+#   ansible-playbook rebuild.yml -K
+- name: Sauvegarder avant de supprimer
+  hosts: devmac
+  tasks:
+    - name: Vérifier si un cluster tourne
+      ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"
+      register: rebuild_status
+      changed_when: false
+      failed_when: false
+
+    - name: Vérifier que devzonectl est installé
+      ansible.builtin.stat:
+        path: "{{ devzonectl_bin }}"
+      register: rebuild_tool
+
+    - name: Sauvegarder les bases et les volumes (la reconstruction s'arrête si la sauvegarde échoue)
+      ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} backup"
+      when: rebuild_status.rc == 0 and rebuild_tool.stat.exists
+      changed_when: true
+
+- name: Supprimer l'existant
+  ansible.builtin.import_playbook: reset.yml
+
+- name: Tout réinstaller
+  ansible.builtin.import_playbook: site.yml

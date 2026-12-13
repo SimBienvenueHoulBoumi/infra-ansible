@@ -1,0 +1,194 @@
+---
+# Connexion de Harbor par Zitadel (OIDC), entièrement par API :
+# projet Zitadel « devzone », application OIDC « harbor », identifiants rangés dans un secret, configuration Harbor.
+
+- name: Lire le jeton d'amorçage de Zitadel
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ identity_namespace }}"
+    name: iam-admin-pat
+  register: harbor_bootstrap
+  no_log: true
+
+- name: Préparer l'accès à l'API Zitadel
+  ansible.builtin.set_fact:
+    harbor_zitadel: "https://{{ identity_host }}"
+    harbor_zitadel_headers:
+      Authorization: "Bearer {{ harbor_bootstrap.resources[0].data.pat | b64decode | trim }}"
+      Content-Type: application/json
+  no_log: true
+
+- name: Chercher le projet Zitadel de la plateforme
+  ansible.builtin.uri:
+    url: "{{ harbor_zitadel }}/management/v1/projects/_search"
+    method: POST
+    headers: "{{ harbor_zitadel_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - nameQuery: { name: "{{ identity_project }}", method: TEXT_QUERY_METHOD_EQUALS }
+  register: harbor_project_search
+  no_log: true
+
+- name: Créer le projet Zitadel de la plateforme
+  ansible.builtin.uri:
+    url: "{{ harbor_zitadel }}/management/v1/projects"
+    method: POST
+    headers: "{{ harbor_zitadel_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ identity_project }}"
+      projectRoleAssertion: true
+  register: harbor_project_created
+  when: harbor_project_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du projet
+  ansible.builtin.set_fact:
+    harbor_project_id: >-
+      {{ harbor_project_created.json.id if harbor_project_search.json.result is not defined
+         else harbor_project_search.json.result[0].id }}
+
+- name: Chercher l'application OIDC « harbor »
+  ansible.builtin.uri:
+    url: "{{ harbor_zitadel }}/management/v1/projects/{{ harbor_project_id }}/apps/_search"
+    method: POST
+    headers: "{{ harbor_zitadel_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - nameQuery: { name: harbor, method: TEXT_QUERY_METHOD_EQUALS }
+  register: harbor_app_search
+  no_log: true
+
+- name: Lire les identifiants OIDC déjà rangés
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ harbor_namespace }}"
+    name: harbor-oidc
+  register: harbor_oidc_secret
+  no_log: true
+
+- name: Créer l'application OIDC « harbor » dans Zitadel
+  ansible.builtin.uri:
+    url: "{{ harbor_zitadel }}/management/v1/projects/{{ harbor_project_id }}/apps/oidc"
+    method: POST
+    headers: "{{ harbor_zitadel_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: harbor
+      redirectUris: ["https://{{ harbor_host }}/c/oidc/callback"]
+      postLogoutRedirectUris: ["https://{{ harbor_host }}"]
+      responseTypes: [OIDC_RESPONSE_TYPE_CODE]
+      grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_REFRESH_TOKEN]
+      appType: OIDC_APP_TYPE_WEB
+      authMethodType: OIDC_AUTH_METHOD_TYPE_BASIC
+      idTokenUserinfoAssertion: true
+  register: harbor_app_created
+  when: harbor_app_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Régénérer le secret client si l'application existe sans identifiants rangés
+  ansible.builtin.uri:
+    url: >-
+      {{ harbor_zitadel }}/management/v1/projects/{{ harbor_project_id }}/apps/{{ harbor_app_search.json.result[0].id }}/oidc_config/_generate_client_secret
+    method: POST
+    headers: "{{ harbor_zitadel_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: {}
+  register: harbor_app_regen
+  when:
+    - harbor_app_search.json.result is defined
+    - harbor_oidc_secret.resources | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Ranger les identifiants OIDC dans un secret Kubernetes
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: harbor-oidc
+        namespace: "{{ harbor_namespace }}"
+      stringData:
+        clientId: >-
+          {{ harbor_app_created.json.clientId if harbor_app_search.json.result is not defined
+             else harbor_app_search.json.result[0].oidcConfig.clientId }}
+        clientSecret: >-
+          {{ harbor_app_created.json.clientSecret if harbor_app_search.json.result is not defined
+             else harbor_app_regen.json.clientSecret }}
+  when: harbor_app_search.json.result is not defined or harbor_oidc_secret.resources | length == 0
+  no_log: true
+
+- name: Relire les identifiants OIDC
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ harbor_namespace }}"
+    name: harbor-oidc
+  register: harbor_oidc
+  no_log: true
+
+- name: Lire la configuration actuelle de Harbor
+  ansible.builtin.uri:
+    url: "https://{{ harbor_host }}/api/v2.0/configurations"
+    url_username: "{{ harbor_admin_user }}"
+    url_password: "{{ harbor_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: harbor_config
+  no_log: true
+
+- name: Configurer Harbor pour se connecter par Zitadel
+  vars:
+    harbor_client_id: "{{ harbor_oidc.resources[0].data.clientId | b64decode }}"
+  ansible.builtin.uri:
+    url: "https://{{ harbor_host }}/api/v2.0/configurations"
+    method: PUT
+    url_username: "{{ harbor_admin_user }}"
+    url_password: "{{ harbor_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      auth_mode: oidc_auth
+      oidc_name: Zitadel
+      oidc_endpoint: "https://{{ identity_host }}"
+      oidc_client_id: "{{ harbor_client_id }}"
+      oidc_client_secret: "{{ harbor_oidc.resources[0].data.clientSecret | b64decode }}"
+      oidc_scope: openid,profile,email,offline_access
+      oidc_user_claim: preferred_username
+      oidc_verify_cert: true
+      oidc_auto_onboard: true
+  when: >-
+    harbor_config.json.auth_mode.value != 'oidc_auth'
+    or harbor_config.json.oidc_client_id is not defined
+    or harbor_config.json.oidc_client_id.value != harbor_client_id
+  changed_when: true
+  no_log: true
+
+- name: Vérifier que Harbor joint Zitadel (découverte OIDC, certificat vérifié)
+  ansible.builtin.uri:
+    url: "https://{{ harbor_host }}/api/v2.0/system/oidc/ping"
+    method: POST
+    url_username: "{{ harbor_admin_user }}"
+    url_password: "{{ harbor_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      url: "https://{{ identity_host }}"
+      verify_cert: true
+  no_log: true

@@ -1,0 +1,233 @@
+---
+# Nexus Repository CE (image officielle, manifestes propres : le chart nxrm-ha force une licence Pro),
+# base PostgreSQL (CloudNativePG), stockage persistant, derrière Traefik,
+# configuré par l'API REST (pas d'accès anonyme, dépôts proxy/hébergés/groupes, validation stricte).
+
+- name: Créer le namespace de Nexus
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ nexus_namespace }}"
+
+- name: Créer les secrets de Nexus (base, admin initial, clé de chiffrement)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: "{{ item.type }}"
+      metadata:
+        name: "{{ item.name }}"
+        namespace: "{{ nexus_namespace }}"
+      stringData: "{{ item.data }}"
+  loop:
+    - name: nexus-db-app
+      type: kubernetes.io/basic-auth
+      data: { username: "{{ nexus_db_user }}", password: "{{ nexus_db_password }}" }
+    - name: nexus-admin
+      type: Opaque
+      data: { password: "{{ nexus_admin_password }}" }
+    # Clé propre de chiffrement des secrets stockés par Nexus (sinon clé par défaut, commune à toutes les installations)
+    - name: nexus-secrets
+      type: Opaque
+      data:
+        nexus-secrets.json: >-
+          {{ {'active': nexus_secret_key_id, 'keys': [{'id': nexus_secret_key_id, 'key': nexus_encryption_key}]} | to_json }}
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Créer la base PostgreSQL de Nexus (CloudNativePG) et attendre qu'elle soit prête
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 600
+    definition:
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata:
+        name: nexus-db
+        namespace: "{{ nexus_namespace }}"
+      spec:
+        instances: 1
+        storage:
+          size: "{{ nexus_db_storage }}"
+        bootstrap:
+          initdb:
+            database: nexus
+            owner: "{{ nexus_db_user }}"
+            secret:
+              name: nexus-db-app
+
+- name: Restaurer la base Nexus si elle est vide et sauvegardée (après une reconstruction)
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db nexus-db"
+  register: nexus_restore_db
+  changed_when: nexus_restore_db.stdout == 'restauré'
+
+- name: Déployer Nexus (service, StatefulSet, Ingress interface et API) et attendre qu'il soit prêt
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 900
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        labels: { app.kubernetes.io/name: nexus }
+      spec:
+        selector: { app.kubernetes.io/name: nexus }
+        ports:
+          - { name: http, port: 8081, targetPort: http }
+    - apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        labels: { app.kubernetes.io/name: nexus }
+      spec:
+        serviceName: nexus
+        replicas: 1
+        selector:
+          matchLabels: { app.kubernetes.io/name: nexus }
+        template:
+          metadata:
+            labels: { app.kubernetes.io/name: nexus }
+          spec:
+            securityContext:
+              runAsUser: 200
+              runAsGroup: 200
+              fsGroup: 200
+              runAsNonRoot: true
+              seccompProfile: { type: RuntimeDefault }
+            containers:
+              - name: nexus
+                image: "{{ nexus_image }}"
+                ports:
+                  - { name: http, containerPort: 8081 }
+                env:
+                  - name: INSTALL4J_ADD_VM_PARAMS
+                    value: >-
+                      {{ nexus_jvm_params }} -Djava.util.prefs.userRoot=/nexus-data/javaprefs
+                      -Dnexus.datastore.enabled=true
+                  # Connexion PostgreSQL par variables d'environnement : le mot de passe vient du secret
+                  # et n'apparaît pas dans les arguments du processus
+                  - name: NEXUS_DATASTORE_NEXUS_JDBCURL
+                    value: "jdbc:postgresql://nexus-db-rw.{{ nexus_namespace }}.svc.cluster.local:5432/nexus?sslmode=require"
+                  - name: NEXUS_DATASTORE_NEXUS_USERNAME
+                    value: "{{ nexus_db_user }}"
+                  - name: NEXUS_DATASTORE_NEXUS_PASSWORD
+                    valueFrom:
+                      secretKeyRef: { name: nexus-db-app, key: password }
+                  - name: NEXUS_SECRETS_KEY_FILE
+                    value: /etc/nexus-secrets/nexus-secrets.json
+                  - name: NEXUS_SECURITY_RANDOMPASSWORD
+                    value: "false"
+                  - name: NEXUS_SECURITY_INITIAL_PASSWORD
+                    valueFrom:
+                      secretKeyRef: { name: nexus-admin, key: password }
+                resources:
+                  requests: { cpu: "{{ nexus_cpu_request }}", memory: "{{ nexus_memory_request }}" }
+                  limits: { memory: "{{ nexus_memory_limit }}" }
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: { drop: [ALL] }
+                startupProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 10
+                  failureThreshold: 60
+                readinessProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 15
+                livenessProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 30
+                  failureThreshold: 5
+                volumeMounts:
+                  - { name: nexus-data, mountPath: /nexus-data }
+                  - { name: nexus-secrets, mountPath: /etc/nexus-secrets, readOnly: true }
+            volumes:
+              - name: nexus-secrets
+                secret: { secretName: nexus-secrets }
+        volumeClaimTemplates:
+          - metadata: { name: nexus-data }
+            spec:
+              accessModes: [ReadWriteOnce]
+              storageClassName: "{{ nexus_storage_class }}"
+              resources:
+                requests: { storage: "{{ nexus_data_storage }}" }
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        annotations:
+          # Connexion Zitadel obligatoire et rôle « nexus » exigé (rôle sso)
+          traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-nexus@kubernetescrd"
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/name: Nexus
+          gethomepage.dev/group: Plateforme
+          gethomepage.dev/icon: nexus.png
+          gethomepage.dev/description: Bibliothèques Maven, npm, PyPI
+          gethomepage.dev/href: "https://{{ nexus_host }}"
+          gethomepage.dev/pod-selector: app.kubernetes.io/name=nexus
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ nexus_host }}"
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+    # Outils de build (Maven, npm, pip) et API : pas de connexion par navigateur possible, donc pas de SSO ;
+    # Nexus y applique sa propre authentification (identifiant, jeton). Chemins plus longs : prioritaires sur « / ».
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: nexus-api
+        namespace: "{{ nexus_namespace }}"
+        annotations:
+          gethomepage.dev/enabled: "false"
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ nexus_host }}"
+            http:
+              paths:
+                - path: /repository
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+                - path: /service/rest
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+                # API du registre Docker (routage par chemin) : docker login/push/pull
+                - path: /v2
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+- name: Restaurer les fichiers des dépôts si le volume est vide et sauvegardé
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files nexus-blobs"
+  register: nexus_restore_files
+  changed_when: nexus_restore_files.stdout == 'restauré'
+  notify: redémarrer nexus
+
+- name: Appliquer maintenant le redémarrage éventuel (avant la configuration par API)
+  ansible.builtin.meta: flush_handlers
+
+- name: Configurer Nexus par son API
+  ansible.builtin.include_tasks: configure.yml

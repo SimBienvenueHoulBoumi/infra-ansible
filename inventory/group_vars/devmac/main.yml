@@ -1,0 +1,385 @@
+---
+# Variables du groupe devmac. Aucune valeur par défaut n'est définie dans
+# les rôles : tout ce dont un rôle a besoin est déclaré ici.
+
+# Homebrew : /opt/homebrew/bin sur Apple Silicon, /usr/local/bin sur Intel
+homebrew_bin_dir: /opt/homebrew/bin
+
+# Classe de stockage par défaut du cluster minikube (volumes persistants)
+cluster_storage_class: standard
+
+# Domaine de base de toutes les URL du poste. Un niveau sous .localhost est obligatoire :
+# macOS et les navigateurs refusent un certificat joker placé directement sous un TLD (*.localhost).
+# Une application s'expose sur <app>.devzone.localhost pour être couverte par le certificat.
+devzone_domain: devzone.localhost
+
+# Formules Homebrew à installer pour le rôle minikube
+minikube_brew_formulas:
+  - minikube
+  - qemu
+  - kubernetes-cli
+  - helm
+  - k9s
+  - go
+
+minikube_bin: "{{ homebrew_bin_dir }}/minikube"
+kubectl_bin: "{{ homebrew_bin_dir }}/kubectl"
+gh_bin: "{{ homebrew_bin_dir }}/gh"
+
+# Cluster minikube
+minikube_profile: devzone
+# Driver qemu en réseau interne (builtin) : minikube joint la VM par 127.0.0.1, que la
+# permission « Réseau local » de macOS ne filtre pas (vfkit passait par 192.168.64.x et bloquait).
+# Limite : pas de minikube tunnel ni d'IP LoadBalancer ; l'accès passe par un port-forward (rôle access).
+minikube_driver: qemu
+minikube_network: builtin
+# Calico applique les NetworkPolicy (isolation entre organisations). Choisi à la création du cluster.
+minikube_cni: calico
+minikube_cpus: 8
+minikube_memory_mb: 24576
+minikube_disk_size: 100g
+minikube_kubernetes_version: v1.33.1
+minikube_container_runtime: docker
+# Durée maximale de minikube start (s) : au-delà, le rôle échoue avec un diagnostic au lieu de figer
+minikube_start_timeout: 900
+
+# Addons minikube activés au démarrage (metrics-server : kubectl top, télémétrie)
+minikube_addons:
+  - metrics-server
+
+# Réservations kubelet et rotation des images : évitent que les jobs CI
+# affament le système ou remplissent le disque de la VM.
+minikube_kubelet_extra:
+  - kubelet.kube-reserved=cpu=500m,memory=1Gi
+  - kubelet.system-reserved=cpu=500m,memory=1Gi
+  - kubelet.image-gc-high-threshold=70
+  - kubelet.image-gc-low-threshold=50
+
+# Argo CD (rôle argocd) : installé sur le cluster du profil minikube
+argocd_kube_context: "{{ minikube_profile }}"
+argocd_namespace: argocd
+argocd_release_name: argocd
+argocd_chart_repo_name: devzone-argo
+argocd_chart_repo_url: https://argoproj.github.io/argo-helm
+argocd_chart_version: "10.20.9"
+
+# GitLab Runner (rôle gitlab-runner, non branché tant que GitLab n'existe pas)
+# gitlab_runner_gitlab_url: "<URL de GitLab à renseigner>"
+gitlab_runner_chart_version: "0.95.2"
+gitlab_runner_chart_repo_name: devzone-gitlab
+gitlab_runner_chart_repo_url: https://charts.gitlab.io
+gitlab_runner_namespace: gitlab-runner
+gitlab_runner_jobs_namespace: gitlab-jobs
+gitlab_runner_token_secret: gitlab-runner-token
+gitlab_runner_concurrent: 2
+gitlab_runner_job_cpu_request: "250m"
+gitlab_runner_job_cpu_limit: "1"
+gitlab_runner_job_memory_request: "256Mi"
+gitlab_runner_job_memory_limit: "2Gi"
+gitlab_runner_quota_pods: "10"
+gitlab_runner_quota_cpu_requests: "2"
+gitlab_runner_quota_memory_requests: "4Gi"
+gitlab_runner_quota_cpu_limits: "4"
+gitlab_runner_quota_memory_limits: "6Gi"
+
+# Namespaces surveillés par Argo CD (en plus d'argocd) : devzone-argocd contient
+# les Applications générées par devzone, qu'on ne modifie pas à la main.
+argocd_app_namespaces: "argocd,devzone-argocd"
+# Interface Argo CD exposée par Traefik (HTTPS terminé par Traefik)
+argocd_host: "argocd.{{ devzone_domain }}"
+
+# Racine GitOps (rôle gitops, non branché tant que le dépôt n'est pas choisi)
+# Dépôt GitOps privé : clé de déploiement en lecture seule (fournie par GITOPS_DEPLOY_KEY)
+gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
+gitops_repo_revision: main
+gitops_root_path: apps
+gitops_repo_slug: SimBienvenueHoulBoumi/platform
+# Clé de déploiement en lecture seule : dans le coffre, enregistrée sur GitHub par le rôle
+gitops_deploy_key_title: argocd-platform
+
+# Dépôts Helm préfixés devzone- : évite les conflits avec les dépôts Helm déjà présents sur le poste.
+
+# Traefik : ingress controller unique du cluster (remplace l'addon nginx de minikube)
+traefik_chart_repo_name: devzone-traefik
+traefik_chart_repo_url: https://traefik.github.io/charts
+traefik_chart_version: "43.2.0"
+traefik_release_name: traefik
+traefik_namespace: traefik
+traefik_dashboard_host: "traefik.{{ devzone_domain }}"
+
+# Accès depuis le navigateur : port-forward Traefik sur 127.0.0.1 (LaunchDaemon) et entrées /etc/hosts
+access_tunnel_label: dev.devzone.traefik-forward
+access_tunnel_log: /var/log/devzone-traefik-forward.log
+access_traefik_service: traefik
+traefik_hosts:
+  - "{{ portal_host }}"
+  - "{{ traefik_dashboard_host }}"
+  - "{{ argocd_host }}"
+  - "{{ identity_host }}"
+  - "{{ harbor_host }}"
+  - "{{ nexus_host }}"
+  - "{{ sso_host }}"
+  - "{{ gitlab_host }}"
+
+# TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
+certs_chart_repo_name: devzone-jetstack
+certs_chart_repo_url: https://charts.jetstack.io
+certs_chart_version: "v1.21.3"
+certs_namespace: cert-manager
+certs_ca_secret: local-root-ca
+certs_wildcard_secret: wildcard-devzone-tls
+certs_domains:
+  - "*.{{ devzone_domain }}"
+  - "{{ devzone_domain }}"
+# CA locale créée par Ansible sur le Mac (rôle local_ca), persistante d'une reconstruction à l'autre
+certs_ca_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/ca"
+certs_ca_file: "{{ certs_ca_dir }}/ca.crt"
+certs_ca_common_name: devzone local CA
+# minikube installe dans la VM, à chaque démarrage, les certificats de ce dossier
+minikube_certs_dir: "{{ ansible_facts['env']['HOME'] }}/.minikube/certs"
+
+# Politiques du cluster (Kyverno) : seuls les Service ClusterIP sont admis, l'exposition passe par Traefik
+policies_chart_repo_name: devzone-kyverno
+policies_chart_repo_url: https://kyverno.github.io/kyverno/
+policies_chart_version: "3.10.0"
+policies_namespace: kyverno
+
+# Portail Homepage : liste automatiquement les applications exposées (Ingress, IngressRoute)
+portal_chart_repo_name: devzone-homepage
+portal_chart_repo_url: https://jameswynn.github.io/helm-charts
+portal_chart_version: "2.1.0"
+portal_namespace: homepage
+portal_host: "{{ devzone_domain }}"
+
+# Identité (Zitadel) : organisations natives ; base PostgreSQL gérée par CloudNativePG.
+# Secrets générés sur le Mac dans ~/.devzone (0600), jamais dans Git.
+identity_namespace: zitadel
+identity_host: "zitadel.{{ devzone_domain }}"
+identity_first_org: devzone
+identity_cnpg_chart_repo_name: devzone-cnpg
+identity_cnpg_chart_repo_url: https://cloudnative-pg.github.io/charts
+identity_cnpg_chart_version: "0.30.0"
+identity_cnpg_namespace: cnpg-system
+identity_db_storage: 5Gi
+identity_chart_repo_name: devzone-zitadel
+identity_chart_repo_url: https://charts.zitadel.com
+identity_chart_version: "10.5.0"
+
+# Opérateur d'organisations (Zitadel → espace isolé par organisation dans le cluster)
+operator_repo_url: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
+operator_version: main
+operator_src_dir: "{{ playbook_dir }}/../devzone-org-operator"
+operator_image_name: devzone-org-operator
+operator_namespace: devzone-system
+operator_zitadel_user: devzone-org-operator
+operator_token_secret: devzone-org-operator-zitadel
+
+# Résolution interne : *.devzone.localhost → service Traefik, pour les pods (CoreDNS) et pour la VM
+# (DaemonSet qui tient /etc/hosts à jour : le moteur de conteneurs tire alors les images de Harbor).
+cluster_dns_traefik_service: traefik.traefik.svc.cluster.local
+cluster_dns_node_image: busybox:1.37.0
+
+# Harbor : registre d'images et de charts, OIDC Zitadel, analyse de vulnérabilités (Trivy)
+harbor_namespace: harbor
+harbor_host: "harbor.{{ devzone_domain }}"
+harbor_chart_repo_name: devzone-harbor
+harbor_chart_repo_url: https://helm.goharbor.io
+harbor_chart_version: "1.20.0"
+harbor_registry_storage: 20Gi
+harbor_db_storage: 5Gi
+# Projet Zitadel commun aux applications de la plateforme (clients OIDC)
+identity_project: devzone
+
+# Nexus Repository Community Edition : bibliothèques Maven, npm, PyPI (Harbor gère les images et charts).
+# Limites de la CE : pas de SSO natif, plafonds d'usage (composants et requêtes par jour).
+nexus_namespace: nexus
+nexus_host: "nexus.{{ devzone_domain }}"
+# Image officielle épinglée : sans fichier de licence, Nexus démarre en édition Community
+nexus_image: sonatype/nexus3:3.99.2
+nexus_data_storage: 30Gi
+nexus_storage_class: "{{ cluster_storage_class }}"
+nexus_db_storage: 5Gi
+nexus_jvm_params: "-Xms1g -Xmx2g -XX:MaxDirectMemorySize=1g"
+nexus_cpu_request: 500m
+nexus_memory_request: 3Gi
+nexus_memory_limit: 4Gi
+# Dépôts Nexus, déclarés un par un. kind : proxy (cache d'un registre public), hosted (publication, écriture
+# unique : une version publiée n'est jamais écrasée) ou group (adresse unique à donner aux outils).
+# Docker : routage par chemin (image nexus.devzone.localhost/<dépôt>/<image>), recommandé par Sonatype.
+nexus_repositories:
+  - { name: maven-proxy, format: maven, kind: proxy, remote: "https://repo1.maven.org/maven2/" }
+  - { name: maven-hosted, format: maven, kind: hosted }
+  - { name: maven-group, format: maven, kind: group, members: [maven-hosted, maven-proxy] }
+  - { name: npm-proxy, format: npm, kind: proxy, remote: "https://registry.npmjs.org/" }
+  - { name: npm-hosted, format: npm, kind: hosted }
+  - { name: npm-group, format: npm, kind: group, members: [npm-hosted, npm-proxy] }
+  - { name: pypi-proxy, format: pypi, kind: proxy, remote: "https://pypi.org/" }
+  - { name: pypi-hosted, format: pypi, kind: hosted }
+  - { name: pypi-group, format: pypi, kind: group, members: [pypi-hosted, pypi-proxy] }
+  - { name: go-proxy, format: go, kind: proxy, remote: "https://proxy.golang.org/" }
+  - { name: composer-proxy, format: composer, kind: proxy, remote: "https://repo.packagist.org/" }
+  - { name: docker-hosted, format: docker, kind: hosted }
+  - { name: docker-proxy, format: docker, kind: proxy, remote: "https://registry-1.docker.io" }
+  - { name: docker-group, format: docker, kind: group, members: [docker-hosted, docker-proxy] }
+# Contrat de licence de Nexus Community Edition (https://links.sonatype.com/products/nxrm/ce-eula).
+# Sans acceptation, Nexus bloque une partie de ses fonctions (dont le registre Docker). L'accepter engage
+# juridiquement : décision de l'utilisateur (acceptée le 2026-12-13).
+nexus_accept_eula: true
+# Realms actifs, dans l'ordre : comptes Nexus, jetons Docker (docker login) et npm (npm login)
+nexus_realms: [NexusAuthenticatingRealm, DockerToken, NpmToken]
+# Dépôts créés d'office par Nexus, en doublon avec la convention <format>-proxy/-hosted/-group : retirés
+nexus_default_repositories_removed:
+  - maven-central
+  - maven-public
+  - maven-releases
+  - maven-snapshots
+  - nuget-group
+  - nuget-hosted
+  - nuget.org-proxy
+# Identifiant de la clé de chiffrement des secrets de Nexus (la clé elle-même est générée dans ~/.devzone)
+nexus_secret_key_id: devzone-1
+
+# Autonomie après la mise en place : démarrage à l'ouverture de session, surveillance, sauvegardes.
+autonomy_bin_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/bin"
+autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/Library/Logs/devzone"
+autonomy_agents_dir: "{{ ansible_facts['env']['HOME'] }}/Library/LaunchAgents"
+autonomy_path: "{{ homebrew_bin_dir }}:/usr/bin:/bin:/usr/sbin:/sbin"
+autostart_label: dev.devzone.cluster
+healthcheck_label: dev.devzone.healthcheck
+healthcheck_interval_seconds: 300
+# Adresses surveillées (code HTTP attendu inférieur à 400, certificat vérifié avec la CA locale)
+healthcheck_urls:
+  # Portail et dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
+  - "https://{{ portal_host }}/"
+  - "https://{{ sso_host }}/ping"
+  - "https://{{ traefik_dashboard_host }}/dashboard/"
+  - "https://{{ argocd_host }}/"
+  - "https://{{ identity_host }}/ui/console"
+  - "https://{{ harbor_host }}/api/v2.0/ping"
+  - "https://{{ nexus_host }}/service/rest/v1/status"
+
+# SSO : une connexion Zitadel pour tout, accès selon les rôles du projet Zitadel « devzone ».
+# oauth2-proxy vit dans le namespace de Traefik : ses middlewares n'exigent aucune référence entre namespaces.
+sso_namespace: traefik
+sso_host: "auth.{{ devzone_domain }}"
+sso_chart_repo_name: devzone-oauth2-proxy
+sso_chart_repo_url: https://oauth2-proxy.github.io/manifests
+sso_chart_version: "10.7.4"
+# Rôles du projet Zitadel. Chacun ouvre un service ; un middleware Traefik sso-<clé> l'exige.
+sso_roles:
+  - { key: portail, displayName: Portail des services }
+  - { key: traefik-admin, displayName: Dashboard Traefik }
+  - { key: nexus, displayName: Nexus }
+  - { key: argocd-lecture, displayName: Argo CD en lecture }
+  - { key: argocd-admin, displayName: Argo CD en administration }
+# Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
+sso_admin_username: "{{ identity_admin_user }}@{{ identity_first_org }}.{{ identity_host }}"
+# Rôles attribués au compte admin de la plateforme
+sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]
+# Sauvegardes quotidiennes (03:00, ou au réveil du Mac) hors de la VM, et restauration automatique
+# après une reconstruction (base vide + sauvegarde présente). Rétention : backups_keep sauvegardes par élément.
+backups_dir: "{{ ansible_facts['env']['HOME'] }}/DevzoneBackups"
+backups_keep: 7
+backups_label: dev.devzone.backup
+backups_hour: 3
+# Bases CloudNativePG : namespace, cluster, base, propriétaire, nom du dossier de sauvegarde
+backups_databases:
+  - { ns: "{{ identity_namespace }}", cluster: zitadel-db, db: zitadel, owner: "{{ identity_db_user }}", name: zitadel-db }
+  - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
+  - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
+# Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
+backups_volumes:
+  - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
+  - { ns: "{{ nexus_namespace }}", selector: app.kubernetes.io/name=nexus, container: nexus, path: /nexus-data/blobs, name: nexus-blobs }
+
+# Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
+devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
+devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
+go_bin: "{{ homebrew_bin_dir }}/go"
+# Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil
+verify_routes:
+  - { url: "https://{{ portal_host }}/", code: 302 }
+  - { url: "https://{{ traefik_dashboard_host }}/dashboard/", code: 302 }
+  - { url: "https://{{ nexus_host }}/", code: 302 }
+  - { url: "https://{{ nexus_host }}/service/rest/v1/status", code: 200 }
+  - { url: "https://{{ nexus_host }}/repository/maven-group/", code: 401 }
+  - { url: "https://{{ harbor_host }}/api/v2.0/ping", code: 200 }
+  - { url: "https://{{ argocd_host }}/", code: 200 }
+  - { url: "https://{{ identity_host }}/ui/console", code: 200 }
+verify_sso_protected:
+  - "https://{{ portal_host }}/"
+  - "https://{{ traefik_dashboard_host }}/dashboard/"
+  - "https://{{ nexus_host }}/"
+
+# GitLab CE (image Omnibus) : base CloudNativePG, connexion par Zitadel, registre = Harbor (désactivé dans GitLab).
+gitlab_namespace: gitlab
+gitlab_host: "gitlab.{{ devzone_domain }}"
+gitlab_image: gitlab/gitlab-ce:19.6.3-ce.0
+gitlab_config_storage: 1Gi
+gitlab_data_storage: 40Gi
+gitlab_db_storage: 10Gi
+gitlab_cpu_request: "1"
+gitlab_memory_request: 4Gi
+gitlab_memory_limit: 6Gi
+gitlab_puma_workers: 2
+gitlab_sidekiq_concurrency: 10
+# Projet Zitadel dédié avec vérification de rôle : sans rôle GitLab, la connexion est refusée par Zitadel.
+gitlab_zitadel_project: gitlab
+gitlab_zitadel_roles:
+  - { key: gitlab-user, displayName: GitLab }
+gitlab_admin_roles: [gitlab-user]
+# Compte de service Nexus utilisé par la CI GitLab : lire et publier, jamais supprimer.
+nexus_ci_role: ci
+nexus_ci_privileges:
+  - nx-repository-view-*-*-browse
+  - nx-repository-view-*-*-read
+  - nx-repository-view-*-*-add
+  - nx-repository-view-*-*-edit
+
+# Identifiants et secrets : uniquement dans le coffre chiffré (group_vars/devmac/vault.yml, ansible-vault edit).
+# Les rôles n'utilisent que ces noms ; aucune valeur sensible n'est écrite en clair, ni ici ni sur le disque.
+identity_masterkey: "{{ vault_zitadel_masterkey }}"
+identity_admin_user: "{{ vault_zitadel_admin_user }}"
+identity_admin_password: "{{ vault_zitadel_admin_password }}"
+identity_db_user: "{{ vault_zitadel_db_user }}"
+identity_db_password: "{{ vault_zitadel_db_password }}"
+identity_db_admin_user: "{{ vault_zitadel_db_admin_user }}"
+identity_db_admin_password: "{{ vault_zitadel_db_admin_password }}"
+harbor_admin_user: "{{ vault_harbor_admin_user }}"
+harbor_admin_password: "{{ vault_harbor_admin_password }}"
+harbor_secret_key: "{{ vault_harbor_secret_key }}"
+harbor_db_user: "{{ vault_harbor_db_user }}"
+harbor_db_password: "{{ vault_harbor_db_password }}"
+nexus_admin_user: "{{ vault_nexus_admin_user }}"
+nexus_admin_password: "{{ vault_nexus_admin_password }}"
+nexus_db_user: "{{ vault_nexus_db_user }}"
+nexus_db_password: "{{ vault_nexus_db_password }}"
+nexus_encryption_key: "{{ vault_nexus_secret_key }}"
+nexus_ci_user: "{{ vault_nexus_ci_user }}"
+nexus_ci_password: "{{ vault_nexus_ci_password }}"
+sso_cookie_secret: "{{ vault_sso_cookie_secret }}"
+gitlab_root_user: "{{ vault_gitlab_root_user }}"
+gitlab_root_password: "{{ vault_gitlab_root_password }}"
+gitlab_db_user: "{{ vault_gitlab_db_user }}"
+gitlab_db_password: "{{ vault_gitlab_db_password }}"
+gitlab_api_token: "{{ vault_gitlab_api_token }}"
+certs_ca_key_pem: "{{ vault_ca_key }}"
+gitops_deploy_key: "{{ vault_gitops_deploy_key }}"
+gitops_deploy_key_pub: "{{ vault_gitops_deploy_key_pub }}"
+argocd_gitlab_webhook_secret: "{{ vault_argocd_gitlab_webhook_secret }}"
+
+# Intégration GitLab ↔ Argo CD : les dépôts du groupe GitLab « deployments » sont lus par Argo CD avec un jeton de
+# groupe en lecture seule (modèle d'identifiants), et un webhook déclenche la synchronisation à chaque push.
+gitlab_deploy_group: deployments
+# Intégration GitLab ↔ Nexus : variables CI/CD de l'instance (identifiants du compte CI masqués).
+gitlab_ci_variables:
+  - { key: NEXUS_URL, value: "https://{{ nexus_host }}" }
+  - { key: NEXUS_DOCKER_REGISTRY, value: "{{ nexus_host }}" }
+  - { key: NEXUS_MAVEN_URL, value: "https://{{ nexus_host }}/repository/maven-group/" }
+  - { key: NEXUS_MAVEN_DEPLOY_URL, value: "https://{{ nexus_host }}/repository/maven-hosted/" }
+  - { key: NEXUS_NPM_REGISTRY, value: "https://{{ nexus_host }}/repository/npm-group/" }
+  - { key: NEXUS_PYPI_INDEX, value: "https://{{ nexus_host }}/repository/pypi-group/simple" }
+  - { key: NEXUS_GOPROXY, value: "https://{{ nexus_host }}/repository/go-proxy/" }
+  - { key: NEXUS_COMPOSER_URL, value: "https://{{ nexus_host }}/repository/composer-proxy/" }
+  - { key: NEXUS_USER, value: "{{ nexus_ci_user }}", masked: true }
+  - { key: NEXUS_PASSWORD, value: "{{ nexus_ci_password }}", masked: true }

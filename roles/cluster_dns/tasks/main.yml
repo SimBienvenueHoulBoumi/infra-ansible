@@ -1,0 +1,106 @@
+---
+# Résolution de *.devzone.localhost à l'intérieur du cluster.
+# - Pods : règle CoreDNS qui réécrit ces noms vers le service Traefik (Harbor et Argo CD joignent Zitadel).
+# - VM : DaemonSet qui maintient /etc/hosts de la VM (le moteur de conteneurs tire les images de Harbor).
+# Les deux suivent l'adresse réelle du service Traefik : rien n'est figé.
+
+- name: Lire la configuration CoreDNS
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: kube-system
+    name: coredns
+  register: cluster_dns_coredns
+
+- name: Calculer la configuration CoreDNS voulue (ancienne règle retirée, règle actuelle insérée)
+  vars:
+    cluster_dns_current: "{{ cluster_dns_coredns.resources[0].data.Corefile }}"
+    cluster_dns_rule: >-
+      rewrite name regex (.*){{ devzone_domain | regex_escape }} {{ cluster_dns_traefik_service }} answer auto
+    cluster_dns_clean: >-
+      {{ cluster_dns_current
+         | regex_replace('(?s)\n\s*rewrite stop \{[^}]*devzone[^}]*\}', '')
+         | regex_replace('\n\s*rewrite name regex [^\n]*devzone[^\n]*', '') }}
+  ansible.builtin.set_fact:
+    cluster_dns_wanted: "{{ cluster_dns_clean | regex_replace('(\\n\\s*ready)\\n', '\\1\\n    ' ~ cluster_dns_rule ~ '\\n') }}"
+
+- name: Appliquer la réécriture du domaine devzone vers Traefik (CoreDNS la recharge seul)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: kube-system
+    name: coredns
+    state: patched
+    definition:
+      data:
+        Corefile: "{{ cluster_dns_wanted }}"
+  when: cluster_dns_wanted != cluster_dns_coredns.resources[0].data.Corefile
+
+- name: Maintenir /etc/hosts de la VM (DaemonSet)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: devzone-node-hosts
+        namespace: kube-system
+        labels:
+          app.kubernetes.io/name: devzone-node-hosts
+      spec:
+        selector:
+          matchLabels:
+            app.kubernetes.io/name: devzone-node-hosts
+        template:
+          metadata:
+            labels:
+              app.kubernetes.io/name: devzone-node-hosts
+          spec:
+            priorityClassName: system-node-critical
+            tolerations:
+              - operator: Exists
+            containers:
+              - name: hosts
+                image: "{{ cluster_dns_node_image }}"
+                env:
+                  - name: HOSTS
+                    value: "{{ traefik_hosts | join(' ') }}"
+                  - name: TRAEFIK
+                    value: "{{ cluster_dns_traefik_service }}"
+                command: ["/bin/sh", "-c"]
+                args:
+                  - |
+                    while true; do
+                      ip=$(nslookup "$TRAEFIK" 2>/dev/null | awk '/^Address/ && $2 !~ /#/ {a=$2} END {print a}')
+                      if [ -n "$ip" ]; then
+                        grep -v '# devzone-node-hosts$' /host-etc/hosts > /tmp/hosts
+                        for h in $HOSTS; do echo "$ip $h # devzone-node-hosts" >> /tmp/hosts; done
+                        cmp -s /tmp/hosts /host-etc/hosts || cat /tmp/hosts > /host-etc/hosts
+                      fi
+                      sleep 30
+                    done
+                resources:
+                  requests:
+                    cpu: 5m
+                    memory: 8Mi
+                  limits:
+                    cpu: 50m
+                    memory: 32Mi
+                securityContext:
+                  runAsUser: 0
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+                volumeMounts:
+                  - name: host-etc
+                    mountPath: /host-etc
+                  - name: tmp
+                    mountPath: /tmp
+            volumes:
+              - name: host-etc
+                hostPath:
+                  path: /etc
+                  type: Directory
+              - name: tmp
+                emptyDir: {}

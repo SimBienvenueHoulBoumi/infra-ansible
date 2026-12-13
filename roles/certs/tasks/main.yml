@@ -1,0 +1,142 @@
+---
+- name: Ajouter le dépôt Helm Jetstack
+  kubernetes.core.helm_repository:
+    name: "{{ certs_chart_repo_name }}"
+    repo_url: "{{ certs_chart_repo_url }}"
+
+- name: Installer cert-manager (chart épinglé, CRD inclus)
+  kubernetes.core.helm:
+    name: cert-manager
+    chart_ref: "{{ certs_chart_repo_name }}/cert-manager"
+    chart_version: "{{ certs_chart_version }}"
+    release_namespace: "{{ certs_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 10m
+    values:
+      crds:
+        enabled: true
+
+- name: Retirer l'ancienne CA générée dans le cluster (elle écraserait le secret fourni par Ansible)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    namespace: "{{ item.ns }}"
+    name: "{{ item.name }}"
+  loop:
+    - { api: cert-manager.io/v1, kind: Certificate, ns: "{{ certs_namespace }}", name: local-root-ca }
+    - { api: cert-manager.io/v1, kind: ClusterIssuer, ns: "", name: selfsigned-bootstrap }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
+
+- name: Donner à cert-manager la CA locale créée par Ansible (objet remplacé, aucune clé héritée)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    force: true
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: kubernetes.io/tls
+      metadata:
+        name: "{{ certs_ca_secret }}"
+        namespace: "{{ certs_namespace }}"
+      stringData:
+        tls.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
+        tls.key: "{{ certs_ca_key_pem }}"
+        # ca.crt explicite : une ancienne valeur laissée ici casserait la chaîne de confiance
+        ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
+  no_log: true
+
+- name: Créer l'émetteur basé sur la CA locale
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: ClusterIssuer
+      metadata:
+        name: devzone-local-ca
+      spec:
+        ca:
+          secretName: "{{ certs_ca_secret }}"
+
+- name: Lire le certificat wildcard émis
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: traefik
+    name: "{{ certs_wildcard_secret }}"
+  register: certs_wildcard
+  no_log: true
+
+- name: Réémettre le certificat wildcard s'il est signé par une autre CA (rotation de la CA)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    namespace: traefik
+    name: "{{ item.name }}"
+  loop:
+    - { api: cert-manager.io/v1, kind: Certificate, name: wildcard-devzone }
+    - { api: v1, kind: Secret, name: "{{ certs_wildcard_secret }}" }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
+  # Secret absent (émission en échec, en attente d'une heure) ou signé par une autre CA : on repart à neuf.
+  when: >-
+    certs_wildcard.resources | length == 0
+    or (certs_wildcard.resources[0].data['ca.crt'] | b64decode | trim) != (lookup('ansible.builtin.file', certs_ca_file) | trim)
+
+- name: Créer le certificat wildcard pour les noms locaux
+  kubernetes.core.k8s:
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 180
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: cert-manager.io/v1
+      kind: Certificate
+      metadata:
+        name: wildcard-devzone
+        namespace: traefik
+      spec:
+        secretName: "{{ certs_wildcard_secret }}"
+        dnsNames: "{{ certs_domains }}"
+        issuerRef:
+          name: devzone-local-ca
+          kind: ClusterIssuer
+
+- name: Retirer l'ancien certificat *.localhost (refusé par macOS, remplacé par devzone_domain)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: cert-manager.io/v1
+    kind: Certificate
+    namespace: traefik
+    name: wildcard-localhost
+
+- name: Retirer le secret de l'ancien certificat
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: v1
+    kind: Secret
+    namespace: traefik
+    name: wildcard-localhost-tls
+
+- name: Faire de ce certificat le certificat par défaut de Traefik
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: TLSStore
+      metadata:
+        name: default
+        namespace: traefik
+      spec:
+        defaultCertificate:
+          secretName: "{{ certs_wildcard_secret }}"

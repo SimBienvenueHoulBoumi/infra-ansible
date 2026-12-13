@@ -5,6 +5,7 @@
     repo_url: "{{ argocd_chart_repo_url }}"
 
 - name: Installer Argo CD (chart épinglé)
+  no_log: true # les valeurs contiennent le secret du webhook GitLab
   kubernetes.core.helm:
     name: "{{ argocd_release_name }}"
     chart_ref: "{{ argocd_chart_repo_name }}/argo-cd"
@@ -14,3 +15,29 @@
     context: "{{ argocd_kube_context }}"
     wait: true
     wait_timeout: 10m
+    values:
+      configs:
+        params:
+          application.namespaces: "{{ argocd_app_namespaces }}"
+          # Traefik termine le HTTPS : le serveur Argo CD sert en HTTP derrière lui
+          server.insecure: true
+        # Webhook GitLab : synchronisation immédiate à chaque push (secret partagé, dans le coffre)
+        secret:
+          gitlabSecret: "{{ argocd_gitlab_webhook_secret }}"
+        # Confiance dans la CA locale pour lire les dépôts GitLab en HTTPS
+        tls:
+          # Dictionnaire construit par expression : Ansible ne remplace pas les variables dans les clés YAML
+          certificates: "{{ {gitlab_host: lookup('ansible.builtin.file', certs_ca_file)} }}"
+      server:
+        ingress:
+          enabled: true
+          ingressClassName: traefik
+          hostname: "{{ argocd_host }}"
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Argo CD
+            gethomepage.dev/group: Plateforme
+            gethomepage.dev/icon: argo-cd.png
+            gethomepage.dev/description: Déploiements GitOps
+            gethomepage.dev/href: "https://{{ argocd_host }}"
+            gethomepage.dev/pod-selector: app.kubernetes.io/name=argocd-server

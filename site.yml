@@ -1,9 +1,48 @@
 ---
-# Point d'entrée unique. Chaque nouveau rôle s'ajoute à la liste `roles`.
+# Point d'entrée unique : installe ou met à jour tout le poste. Idempotent, relançable à volonté.
+#   ansible-playbook site.yml -K
+# Reconstruction complète depuis zéro : ansible-playbook rebuild.yml -K
 - name: Poste de développement macOS
   hosts: devmac
   roles:
+    # Toujours exécuté ; « --skip-tags sudo_guard » seulement pour des rôles sans droits root
+    - role: sudo_guard
+      tags: [always, sudo_guard]
+    - role: local_ca
+      tags: [local_ca]
     - role: minikube
       tags: [minikube]
+    - role: devzonectl
+      tags: [devzonectl]
+    - role: traefik
+      tags: [traefik]
+    - role: cluster_dns
+      tags: [cluster_dns]
+    - role: certs
+      tags: [certs]
+    - role: policies
+      tags: [policies]
+    - role: portal
+      tags: [portal]
+    - role: access
+      tags: [access]
     - role: argocd
       tags: [argocd]
+    - role: identity
+      tags: [identity]
+    - role: sso
+      tags: [sso]
+    - role: harbor
+      tags: [harbor]
+    - role: nexus
+      tags: [nexus]
+    - role: operator
+      tags: [operator]
+    - role: gitops
+      tags: [gitops]
+    - role: autostart
+      tags: [autostart]
+    - role: healthcheck
+      tags: [healthcheck]
+    - role: backups
+      tags: [backups]

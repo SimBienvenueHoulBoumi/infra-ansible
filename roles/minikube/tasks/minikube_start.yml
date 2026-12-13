@@ -6,22 +6,41 @@
   failed_when: false
   check_mode: false
 
-- name: Démarrer le cluster minikube avec le driver vfkit
-  ansible.builtin.command: >-
-    {{ minikube_bin }} start
-    -p {{ minikube_profile }}
-    --driver={{ minikube_driver }}
-    --cpus={{ minikube_cpus }}
-    --memory={{ minikube_memory_mb }}
-    --disk-size={{ minikube_disk_size }}
-    --kubernetes-version={{ minikube_kubernetes_version }}
-    --container-runtime={{ minikube_container_runtime }}
-    {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
+- name: Démarrer le cluster minikube
   when: minikube_status.rc != 0
-  changed_when: true
+  block:
+    - name: Lancer minikube start (durée maximale minikube_start_timeout)
+      ansible.builtin.command: >-
+        {{ minikube_bin }} start
+        -p {{ minikube_profile }}
+        --driver={{ minikube_driver }}
+        --network={{ minikube_network }}
+        --cni={{ minikube_cni }}
+        --embed-certs
+        --cpus={{ minikube_cpus }}
+        --memory={{ minikube_memory_mb }}
+        --disk-size={{ minikube_disk_size }}
+        --kubernetes-version={{ minikube_kubernetes_version }}
+        --container-runtime={{ minikube_container_runtime }}
+        {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
+      timeout: "{{ minikube_start_timeout }}"
+      changed_when: true
+  rescue:
+    - name: Expliquer l'échec du démarrage
+      ansible.builtin.fail:
+        msg:
+          - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
+          - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
+          - "Vérifier que qemu est installé (brew list qemu) et que la virtualisation est disponible."
+          - "Journal détaillé : minikube logs -p {{ minikube_profile }}"
 
 - name: Attendre que le nœud soit Ready
   ansible.builtin.command: >-
     {{ minikube_bin }} kubectl -p {{ minikube_profile }} --
     wait --for=condition=Ready node --all --timeout=300s
   changed_when: false
+
+- name: Activer les addons minikube
+  ansible.builtin.command: "{{ minikube_bin }} addons enable {{ item }} -p {{ minikube_profile }}"
+  loop: "{{ minikube_addons }}"
+  changed_when: true

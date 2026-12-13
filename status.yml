@@ -1,0 +1,46 @@
+---
+# Télémétrie du cluster : état de la VM, des nœuds, des pods et de la charge.
+#   ansible-playbook status.yml
+- name: État du cluster minikube
+  hosts: devmac
+  tasks:
+    - name: État de la VM et du profil
+      ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"
+      register: telemetry_vm
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Nœuds
+      ansible.builtin.command: "{{ minikube_bin }} kubectl -p {{ minikube_profile }} -- get nodes -o wide"
+      register: telemetry_nodes
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Pods (tous namespaces)
+      ansible.builtin.command: "{{ minikube_bin }} kubectl -p {{ minikube_profile }} -- get pods -A --no-headers"
+      register: telemetry_pods
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Charge des nœuds (metrics-server)
+      ansible.builtin.command: "{{ minikube_bin }} kubectl -p {{ minikube_profile }} -- top nodes"
+      register: telemetry_top
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Compter les pods non sains
+      ansible.builtin.set_fact:
+        pods_hors_ok: "{{ telemetry_pods.stdout_lines | reject('search', 'Running|Completed') | list | length if telemetry_pods.rc == 0 else 0 }}"
+
+    - name: Synthèse
+      ansible.builtin.debug:
+        msg:
+          - "VM : {{ telemetry_vm.stdout | trim if telemetry_vm.stdout else 'absente' }}"
+          - "Nœuds : {{ telemetry_nodes.stdout_lines if telemetry_nodes.rc == 0 else 'indisponibles (cluster arrêté ou démarrage en cours)' }}"
+          - "Pods au total : {{ telemetry_pods.stdout_lines | length if telemetry_pods.rc == 0 else 0 }}"
+          - "Pods hors Running/Completed : {{ pods_hors_ok }}"
+          - "Charge : {{ telemetry_top.stdout_lines if telemetry_top.rc == 0 else 'metrics-server indisponible' }}"

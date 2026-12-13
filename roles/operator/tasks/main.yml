@@ -1,0 +1,186 @@
+---
+# Opérateur d'organisations : chaque organisation Zitadel reçoit automatiquement son espace isolé.
+# 1. Code source à jour (dépôt Git), image construite dans minikube, étiquetée par commit.
+# 2. Compte machine Zitadel dédié, rôle d'instance en lecture seule (IAM_OWNER_VIEWER), jeton en secret.
+# 3. Manifestes de l'opérateur appliqués, image et exclusion de l'organisation plateforme injectées.
+
+- name: Récupérer le code de l'opérateur (version épinglée)
+  ansible.builtin.git:
+    repo: "{{ operator_repo_url }}"
+    dest: "{{ operator_src_dir }}"
+    version: "{{ operator_version }}"
+    accept_newhostkey: true
+  register: operator_git
+
+- name: Calculer l'image à déployer (étiquette = commit)
+  ansible.builtin.set_fact:
+    operator_image: "{{ operator_image_name }}:{{ operator_git.after[:12] }}"
+
+- name: Lister les images présentes dans minikube
+  ansible.builtin.command: "{{ minikube_bin }} image ls -p {{ minikube_profile }}"
+  register: operator_images
+  changed_when: false
+  check_mode: false
+
+- name: Construire l'image dans minikube (seulement si ce commit n'est pas déjà construit)
+  ansible.builtin.command: >-
+    {{ minikube_bin }} image build -p {{ minikube_profile }} -t {{ operator_image }} {{ operator_src_dir }}
+  when: operator_images.stdout is not search(operator_image)
+  changed_when: true
+
+- name: Lire le jeton d'amorçage de Zitadel (compte iam-admin)
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ identity_namespace }}"
+    name: iam-admin-pat
+  register: operator_bootstrap
+  no_log: true
+
+- name: Préparer l'accès à l'API Zitadel
+  ansible.builtin.set_fact:
+    operator_api: "https://{{ identity_host }}"
+    operator_headers:
+      Authorization: "Bearer {{ operator_bootstrap.resources[0].data.pat | b64decode | trim }}"
+      Content-Type: application/json
+  no_log: true
+
+- name: Lire l'organisation plateforme (exclue des espaces par organisation)
+  ansible.builtin.uri:
+    url: "{{ operator_api }}/management/v1/orgs/me"
+    headers: "{{ operator_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+  register: operator_platform_org
+  no_log: true
+
+- name: Chercher le compte machine de l'opérateur
+  ansible.builtin.uri:
+    url: "{{ operator_api }}/management/v1/users/_search"
+    method: POST
+    headers: "{{ operator_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - userNameQuery:
+            userName: "{{ operator_zitadel_user }}"
+            method: TEXT_QUERY_METHOD_EQUALS
+  register: operator_user_search
+  no_log: true
+
+- name: Créer le compte machine de l'opérateur
+  ansible.builtin.uri:
+    url: "{{ operator_api }}/management/v1/users/machine"
+    method: POST
+    headers: "{{ operator_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      userName: "{{ operator_zitadel_user }}"
+      name: "{{ operator_zitadel_user }}"
+      description: Synchronisation des organisations vers le cluster (lecture seule)
+      accessTokenType: ACCESS_TOKEN_TYPE_BEARER
+  register: operator_user_created
+  when: operator_user_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du compte machine
+  ansible.builtin.set_fact:
+    operator_user_id: >-
+      {{ operator_user_created.json.userId if operator_user_search.json.result is not defined
+         else operator_user_search.json.result[0].id }}
+
+- name: Donner au compte machine le rôle d'instance en lecture seule
+  ansible.builtin.uri:
+    url: "{{ operator_api }}/admin/v1/members"
+    method: POST
+    headers: "{{ operator_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      userId: "{{ operator_user_id }}"
+      roles: [IAM_OWNER_VIEWER]
+    status_code: [200, 409]
+  register: operator_member
+  changed_when: operator_member.status == 200
+  no_log: true
+
+- name: Créer le namespace de l'opérateur
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ operator_namespace }}"
+        labels:
+          pod-security.kubernetes.io/enforce: restricted
+
+- name: Vérifier si le jeton de l'opérateur existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ operator_namespace }}"
+    name: "{{ operator_token_secret }}"
+  register: operator_token_existing
+  no_log: true
+
+- name: Créer un jeton d'accès seulement s'il n'existe pas (pas de jetons en double)
+  when: operator_token_existing.resources | length == 0
+  no_log: true
+  block:
+    - name: Demander un jeton à Zitadel pour le compte machine
+      ansible.builtin.uri:
+        url: "{{ operator_api }}/management/v1/users/{{ operator_user_id }}/pats"
+        method: POST
+        headers: "{{ operator_headers }}"
+        ca_path: "{{ certs_ca_file }}"
+        body_format: json
+        body:
+          expirationDate: "2030-01-01T00:00:00Z"
+      register: operator_pat
+      changed_when: true
+
+    - name: Ranger le jeton dans un secret Kubernetes
+      kubernetes.core.k8s:
+        context: "{{ minikube_profile }}"
+        definition:
+          apiVersion: v1
+          kind: Secret
+          type: Opaque
+          metadata:
+            name: "{{ operator_token_secret }}"
+            namespace: "{{ operator_namespace }}"
+          stringData:
+            pat: "{{ operator_pat.json.token }}"
+
+- name: Rendre les manifestes de l'opérateur (kustomize)
+  ansible.builtin.set_fact:
+    operator_manifests: >-
+      {{ lookup('kubernetes.core.kustomize', dir=operator_src_dir ~ '/config/default', binary_path=kubectl_bin)
+         | from_yaml_all | list }}
+
+- name: Injecter l'image et les paramètres dans le déploiement
+  vars:
+    operator_deploy: "{{ operator_manifests | selectattr('kind', 'equalto', 'Deployment') | first }}"
+    operator_container: >-
+      {{ operator_deploy.spec.template.spec.containers[0] | combine({
+           'image': operator_image,
+           'imagePullPolicy': 'Never',
+           'args': operator_deploy.spec.template.spec.containers[0].args
+                   + ['--exclude-org-ids=' ~ operator_platform_org.json.org.id]}) }}
+  ansible.builtin.set_fact:
+    operator_final: >-
+      {{ (operator_manifests | rejectattr('kind', 'equalto', 'Deployment') | list)
+         + [operator_deploy | combine({'spec': {'template': {'spec': {'containers': [operator_container]}}}}, recursive=True)] }}
+
+- name: Appliquer l'opérateur (CRD, droits, déploiement) et attendre qu'il soit prêt
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+    wait: true
+    wait_timeout: 300
+  loop: "{{ operator_final }}"
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"

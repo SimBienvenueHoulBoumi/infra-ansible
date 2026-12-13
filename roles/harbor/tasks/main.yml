@@ -1,0 +1,134 @@
+---
+# Harbor : registre d'images et de charts derrière Traefik, base PostgreSQL (CloudNativePG),
+# confiance dans la CA locale, connexion par Zitadel (OIDC). Identifiants et secrets : coffre Ansible Vault.
+
+- name: Créer le namespace de Harbor
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ harbor_namespace }}"
+
+- name: Créer les secrets de Harbor (base, admin, clé, CA)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: "{{ item.type }}"
+      metadata:
+        name: "{{ item.name }}"
+        namespace: "{{ harbor_namespace }}"
+      stringData: "{{ item.data }}"
+  loop:
+    - name: harbor-db-app
+      type: kubernetes.io/basic-auth
+      data: { username: "{{ harbor_db_user }}", password: "{{ harbor_db_password }}" }
+    - name: harbor-db-password
+      type: Opaque
+      data: { password: "{{ harbor_db_password }}" }
+    - name: harbor-admin
+      type: Opaque
+      data: { HARBOR_ADMIN_PASSWORD: "{{ harbor_admin_password }}" }
+    - name: harbor-secret-key
+      type: Opaque
+      data: { secretKey: "{{ harbor_secret_key }}" }
+    - name: harbor-ca-bundle
+      type: Opaque
+      data: { ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Créer la base PostgreSQL de Harbor (CloudNativePG) et attendre qu'elle soit prête
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 600
+    definition:
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata:
+        name: harbor-db
+        namespace: "{{ harbor_namespace }}"
+      spec:
+        instances: 1
+        storage:
+          size: "{{ harbor_db_storage }}"
+        bootstrap:
+          initdb:
+            database: registry
+            owner: "{{ harbor_db_user }}"
+            secret:
+              name: harbor-db-app
+
+- name: Restaurer la base Harbor si elle est vide et sauvegardée (après une reconstruction)
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db harbor-db"
+  register: harbor_restore_db
+  changed_when: harbor_restore_db.stdout == 'restauré'
+
+- name: Ajouter le dépôt Helm Harbor
+  kubernetes.core.helm_repository:
+    name: "{{ harbor_chart_repo_name }}"
+    repo_url: "{{ harbor_chart_repo_url }}"
+
+- name: Installer Harbor (chart épinglé)
+  kubernetes.core.helm:
+    name: harbor
+    chart_ref: "{{ harbor_chart_repo_name }}/harbor"
+    chart_version: "{{ harbor_chart_version }}"
+    release_namespace: "{{ harbor_namespace }}"
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 15m
+    values:
+      externalURL: "https://{{ harbor_host }}"
+      expose:
+        type: ingress
+        tls:
+          enabled: false
+        ingress:
+          className: traefik
+          hosts:
+            core: "{{ harbor_host }}"
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Harbor
+            gethomepage.dev/group: Plateforme
+            gethomepage.dev/icon: harbor.png
+            gethomepage.dev/description: Registre d'images et de charts
+            gethomepage.dev/href: "https://{{ harbor_host }}"
+            gethomepage.dev/pod-selector: app=harbor,component=core
+      existingSecretAdminPassword: harbor-admin
+      existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
+      existingSecretSecretKey: harbor-secret-key
+      caBundleSecretName: harbor-ca-bundle
+      database:
+        type: external
+        external:
+          host: "harbor-db-rw.{{ harbor_namespace }}.svc.cluster.local"
+          port: "5432"
+          username: "{{ harbor_db_user }}"
+          coreDatabase: registry
+          existingSecret: harbor-db-password
+          sslmode: require
+      persistence:
+        enabled: true
+        persistentVolumeClaim:
+          registry:
+            size: "{{ harbor_registry_storage }}"
+      trivy:
+        enabled: true
+
+- name: Restaurer les images du registre si le volume est vide et sauvegardé
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files harbor-registry"
+  register: harbor_restore_files
+  changed_when: harbor_restore_files.stdout == 'restauré'
+
+- name: Configurer la connexion de Harbor par Zitadel (OIDC)
+  ansible.builtin.include_tasks: oidc.yml
