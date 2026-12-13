@@ -7,18 +7,31 @@
   check_mode: false
 
 - name: Démarrer le cluster minikube avec le driver vfkit
-  ansible.builtin.command: >-
-    {{ minikube_bin }} start
-    -p {{ minikube_profile }}
-    --driver={{ minikube_driver }}
-    --cpus={{ minikube_cpus }}
-    --memory={{ minikube_memory_mb }}
-    --disk-size={{ minikube_disk_size }}
-    --kubernetes-version={{ minikube_kubernetes_version }}
-    --container-runtime={{ minikube_container_runtime }}
-    {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
   when: minikube_status.rc != 0
-  changed_when: true
+  block:
+    - name: Lancer minikube start (durée maximale minikube_start_timeout)
+      ansible.builtin.command: >-
+        {{ minikube_bin }} start
+        -p {{ minikube_profile }}
+        --driver={{ minikube_driver }}
+        --cpus={{ minikube_cpus }}
+        --memory={{ minikube_memory_mb }}
+        --disk-size={{ minikube_disk_size }}
+        --kubernetes-version={{ minikube_kubernetes_version }}
+        --container-runtime={{ minikube_container_runtime }}
+        {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
+      timeout: "{{ minikube_start_timeout }}"
+      changed_when: true
+  rescue:
+    - name: Expliquer l'échec du démarrage
+      ansible.builtin.fail:
+        msg:
+          - "minikube start n'a pas abouti en {{ minikube_start_timeout }} s."
+          - "Cause la plus fréquente sur macOS : la permission Réseau local. La VM démarre, mais minikube"
+          - "ne peut pas la joindre en SSH (no route to host vers 192.168.64.x:22)."
+          - "Correctif : Réglages Système > Confidentialité et sécurité > Réseau local, activer l'application"
+          - "qui lance le run (Terminal, iTerm ou Visual Studio Code), puis relancer ansible-playbook site.yml."
+          - "Journal détaillé : minikube logs -p {{ minikube_profile }}"
 
 - name: Attendre que le nœud soit Ready
   ansible.builtin.command: >-
