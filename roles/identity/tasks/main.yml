@@ -1,0 +1,175 @@
+---
+# Zitadel (fournisseur d'identité à organisations) derrière Traefik, base PostgreSQL via CloudNativePG.
+# Les secrets sont générés une fois sur le Mac (~/.devzone, 0600) puis réutilisés : runs idempotents.
+
+- name: Créer le dossier des secrets locaux
+  ansible.builtin.file:
+    path: "{{ identity_secrets_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Générer ou relire les secrets (fichiers 0600 dans ~/.devzone)
+  ansible.builtin.set_fact:
+    identity_masterkey: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-masterkey',
+      length=32, chars=['ascii_letters', 'digits']) }}
+    identity_db_password: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-db-password',
+      length=32, chars=['ascii_letters', 'digits']) }}
+    identity_db_admin_password: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-db-admin-password',
+      length=32, chars=['ascii_letters', 'digits']) }}
+    identity_admin_seed: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-admin-seed',
+      length=20, chars=['ascii_letters', 'digits']) }}
+  no_log: true
+
+- name: Construire le mot de passe admin (majuscule, chiffre et symbole exigés par Zitadel)
+  ansible.builtin.set_fact:
+    identity_admin_password: "{{ identity_admin_seed }}-Aa1"
+  no_log: true
+
+- name: Écrire le mot de passe admin lisible (~/.devzone/zitadel-admin-password)
+  ansible.builtin.copy:
+    content: "{{ identity_admin_password }}\n"
+    dest: "{{ identity_secrets_dir }}/zitadel-admin-password"
+    mode: "0600"
+  no_log: true
+
+- name: Ajouter le dépôt Helm CloudNativePG
+  kubernetes.core.helm_repository:
+    name: "{{ identity_cnpg_chart_repo_name }}"
+    repo_url: "{{ identity_cnpg_chart_repo_url }}"
+
+- name: Installer l'opérateur CloudNativePG (chart épinglé)
+  kubernetes.core.helm:
+    name: cnpg
+    chart_ref: "{{ identity_cnpg_chart_repo_name }}/cloudnative-pg"
+    chart_version: "{{ identity_cnpg_chart_version }}"
+    release_namespace: "{{ identity_cnpg_namespace }}"
+    create_namespace: true
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 5m
+
+- name: Créer le namespace de Zitadel
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ identity_namespace }}"
+
+- name: Créer les secrets de la base et de Zitadel
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: "{{ item.type }}"
+      metadata:
+        name: "{{ item.name }}"
+        namespace: "{{ identity_namespace }}"
+      stringData: "{{ item.data }}"
+  loop:
+    - name: zitadel-db-app
+      type: kubernetes.io/basic-auth
+      data:
+        username: zitadel
+        password: "{{ identity_db_password }}"
+    - name: zitadel-db-superuser
+      type: kubernetes.io/basic-auth
+      data:
+        username: postgres
+        password: "{{ identity_db_admin_password }}"
+    - name: zitadel-masterkey
+      type: Opaque
+      data:
+        masterkey: "{{ identity_masterkey }}"
+    - name: zitadel-config
+      type: Opaque
+      data:
+        config.yaml: "{{ lookup('ansible.builtin.template', 'config.yaml.j2') }}"
+  no_log: true
+
+- name: Créer la base PostgreSQL (CloudNativePG, 1 instance) et attendre qu'elle soit prête
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 600
+    definition:
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata:
+        name: zitadel-db
+        namespace: "{{ identity_namespace }}"
+      spec:
+        instances: 1
+        storage:
+          size: "{{ identity_db_storage }}"
+        enableSuperuserAccess: true
+        superuserSecret:
+          name: zitadel-db-superuser
+        bootstrap:
+          initdb:
+            database: zitadel
+            owner: zitadel
+            secret:
+              name: zitadel-db-app
+
+- name: Ajouter le dépôt Helm Zitadel
+  kubernetes.core.helm_repository:
+    name: "{{ identity_chart_repo_name }}"
+    repo_url: "{{ identity_chart_repo_url }}"
+
+- name: Installer Zitadel et son interface de connexion (chart épinglé)
+  kubernetes.core.helm:
+    name: zitadel
+    chart_ref: "{{ identity_chart_repo_name }}/zitadel"
+    chart_version: "{{ identity_chart_version }}"
+    release_namespace: "{{ identity_namespace }}"
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 15m
+    values:
+      zitadel:
+        masterkeySecretName: zitadel-masterkey
+        configSecretName: zitadel-config
+        configSecretKey: config.yaml
+        configmapConfig:
+          ExternalDomain: "{{ identity_host }}"
+          ExternalPort: 443
+          ExternalSecure: true
+          TLS:
+            Enabled: false
+      ingress:
+        enabled: true
+        className: traefik
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/name: Zitadel
+          gethomepage.dev/group: Plateforme
+          gethomepage.dev/icon: zitadel.png
+          gethomepage.dev/description: Utilisateurs et organisations
+          gethomepage.dev/href: "https://{{ identity_host }}/ui/console"
+          gethomepage.dev/pod-selector: app.kubernetes.io/name=zitadel
+        hosts:
+          - host: "{{ identity_host }}"
+            paths:
+              - path: /
+                pathType: Prefix
+      login:
+        ingress:
+          enabled: true
+          className: traefik
+          annotations:
+            gethomepage.dev/enabled: "false"
+          hosts:
+            - host: "{{ identity_host }}"
+              paths:
+                - path: /ui/v2/login
+                  pathType: Prefix

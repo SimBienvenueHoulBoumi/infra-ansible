@@ -1,0 +1,8 @@
+---
+# Identité : Zitadel + PostgreSQL (CloudNativePG). Hors de site.yml tant que le poste n'est pas validé.
+#   ansible-playbook identity.yml
+- name: Identité et organisations
+  hosts: devmac
+  roles:
+    - role: identity
+      tags: [identity]

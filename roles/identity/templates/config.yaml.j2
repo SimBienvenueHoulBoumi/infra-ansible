@@ -1,0 +1,30 @@
+# Configuration Zitadel (secret Kubernetes zitadel-config) : connexion à la base et premier compte.
+Database:
+  Postgres:
+    Host: zitadel-db-rw.{{ identity_namespace }}.svc.cluster.local
+    Port: 5432
+    Database: zitadel
+    MaxOpenConns: 20
+    MaxIdleConns: 10
+    User:
+      Username: zitadel
+      Password: "{{ identity_db_password }}"
+      SSL:
+        Mode: require
+    Admin:
+      Username: postgres
+      Password: "{{ identity_db_admin_password }}"
+      SSL:
+        Mode: require
+FirstInstance:
+  Org:
+    Name: {{ identity_first_org }}
+    Human:
+      UserName: admin
+      FirstName: Admin
+      LastName: devzone
+      Email:
+        Address: admin@{{ devzone_domain }}
+        Verified: true
+      Password: "{{ identity_admin_password }}"
+      PasswordChangeRequired: false

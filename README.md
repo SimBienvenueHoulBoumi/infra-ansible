@@ -234,6 +234,27 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 - Limites : la mutation s'applique à la création ou à la mise à jour d'une route ; les icônes sont
   chargées par le navigateur depuis Internet.
 
+## Identité et organisations (Zitadel) — phase 1, non déployée
+
+Playbook séparé, hors de `site.yml` tant que le poste n'est pas validé :
+
+```bash
+ansible-playbook identity.yml
+```
+
+- **Zitadel** (chart épinglé 10.5.0, Zitadel v4.19.2) sur `https://zitadel.devzone.localhost`, console sur
+  `/ui/console`, interface de connexion sur `/ui/v2/login`, derrière Traefik (HTTP/2 `h2c`).
+- **PostgreSQL** géré par l'opérateur **CloudNativePG** (chart épinglé 0.30.0), une instance, 5 Gi.
+  Le PostgreSQL de Bitnami n'est pas utilisé : ses images à jour ne sont plus publiées librement.
+- **Secrets** générés une seule fois sur le Mac dans `~/.devzone` (fichiers `0600`, jamais dans Git) :
+  clé maître, mots de passe de la base, mot de passe de l'admin.
+- **Premier compte** : organisation `devzone`, utilisateur `admin`, mot de passe dans
+  `~/.devzone/zitadel-admin-password`.
+
+Phases suivantes (non codées) : une organisation = namespaces dédiés (étiquette `org`), `AppProject`
+Argo CD, droits liés aux groupes OIDC, `NetworkPolicy` entre organisations, `ResourceQuota`, connexion
+Argo CD par Zitadel, protection du portail.
+
 ## TLS local (HTTPS partout)
 
 Toutes les URL sont sous `devzone.localhost` (variable `devzone_domain`). Un certificat joker

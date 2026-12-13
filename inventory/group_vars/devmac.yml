@@ -105,6 +105,7 @@ traefik_hosts:
   - "{{ portal_host }}"
   - "{{ traefik_dashboard_host }}"
   - "{{ argocd_host }}"
+  - "{{ identity_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -130,3 +131,18 @@ portal_chart_repo_url: https://jameswynn.github.io/helm-charts
 portal_chart_version: "2.1.0"
 portal_namespace: homepage
 portal_host: "{{ devzone_domain }}"
+
+# Identité (Zitadel) : organisations natives ; base PostgreSQL gérée par CloudNativePG.
+# Secrets générés sur le Mac dans ~/.devzone (0600), jamais dans Git.
+identity_namespace: zitadel
+identity_host: "zitadel.{{ devzone_domain }}"
+identity_first_org: devzone
+identity_secrets_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone"
+identity_cnpg_chart_repo_name: devzone-cnpg
+identity_cnpg_chart_repo_url: https://cloudnative-pg.github.io/charts
+identity_cnpg_chart_version: "0.30.0"
+identity_cnpg_namespace: cnpg-system
+identity_db_storage: 5Gi
+identity_chart_repo_name: devzone-zitadel
+identity_chart_repo_url: https://charts.zitadel.com
+identity_chart_version: "10.5.0"
