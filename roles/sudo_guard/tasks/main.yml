@@ -34,7 +34,7 @@
   rescue:
     - name: Arrêter le run avec un message clair
       ansible.builtin.fail:
-        msg: "Mot de passe sudo incorrect. Relancer et saisir le bon mot de passe."
+        msg: "sudo n'a pas accepté le mot de passe en 15 s (le plus souvent une faute de frappe, la saisie est invisible). Relancer et saisir le bon mot de passe."
 
 - name: Retirer la règle NOPASSWD du compte (validée par visudo)
   ansible.builtin.lineinfile:
