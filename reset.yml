@@ -2,7 +2,7 @@
 # Réinitialisation destructive : repart de zéro sur le Mac.
 # Supprime : tous les profils minikube (devzone, dev), ~/.minikube, ~/.docker, Docker.app
 # (corbeille), le LaunchDaemon, le bloc /etc/hosts et la CA du Trousseau. Droits root requis.
-#   ansible-playbook reset.yml -K
+#   ansible-playbook reset.yml
 - name: Réinitialiser le poste
   hosts: devmac
   tasks:

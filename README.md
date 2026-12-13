@@ -197,7 +197,7 @@ Outils installés par le rôle (Homebrew) : `minikube`, `vfkit`, `kubernetes-cli
     (`# BEGIN/END devzone traefik`).
 
 ```bash
-ansible-playbook site.yml --tags traefik,access -K   # -K : mot de passe sudo, demandé une fois pour tout le run
+ansible-playbook site.yml --tags traefik,access   # le mot de passe sudo est demandé au lancement (ansible.cfg)
 ```
 
 Ajouter un nom d'hôte : l'ajouter à `traefik_hosts` dans `inventory/group_vars/devmac.yml`, puis
@@ -219,7 +219,7 @@ Limites :
   (`security add-trusted-cert`, root). Le navigateur fait alors confiance aux certificats émis.
 
 ```bash
-ansible-playbook site.yml --tags certs,access -K
+ansible-playbook site.yml --tags certs,access
 ```
 
 Limites :
@@ -248,7 +248,7 @@ Le tunnel n'est rechargé que si son LaunchDaemon a changé.
 Désinstallation complète (demande une confirmation dans `initialiser.sh`, droits root requis) :
 
 ```bash
-ansible-playbook reset.yml -K
+ansible-playbook reset.yml
 ```
 
 Les formules Homebrew ne sont pas retirées : elles peuvent servir à d'autres projets.
