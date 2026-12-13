@@ -26,12 +26,13 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `argocd` | Argo CD exposé par Traefik |
 | `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
 | `harbor` | registre d'images et de charts (CloudNativePG, Trivy), connexion par Zitadel (OIDC) |
+| `nexus` | Nexus Repository CE (CloudNativePG) : dépôts Maven, npm, PyPI configurés par API, pas d'accès anonyme |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
 | `gitops` | clé de déploiement créée et enregistrée sur GitHub si besoin, racine GitOps |
 
 Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
 `https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`,
-`https://harbor.devzone.localhost` (connexion par Zitadel).
+`https://harbor.devzone.localhost` (connexion par Zitadel), `https://nexus.devzone.localhost`.
 
 ## Structure
 
@@ -208,6 +209,23 @@ Argo CD par Zitadel, protection du portail.
 - Connexion : bouton « Zitadel » de la page de connexion (comptes créés à la première connexion).
   Admin local de secours : `admin`, mot de passe dans `~/.devzone/harbor-admin-password`.
 - La CA de la VM n'est installée qu'au démarrage de minikube : après un changement de CA, `rebuild.yml`.
+
+## Nexus Repository (édition Community)
+
+- Image officielle `sonatype/nexus3:3.99.2` déployée par des manifestes propres au rôle : le chart `nxrm-ha`
+  impose un fichier de licence Pro et plante sans lui. Une instance, volume de 30 Gi, service `ClusterIP`,
+  durcissement (non root, aucune capacité), sondes de démarrage adaptées à la lenteur de Nexus.
+- Base PostgreSQL (CloudNativePG) par variables `NEXUS_DATASTORE_NEXUS_*` : le mot de passe vient d'un secret
+  et n'apparaît pas dans les arguments du processus.
+- Clé propre de chiffrement des secrets stockés par Nexus (`devzone-1`, générée dans `~/.devzone`), au lieu de la
+  clé par défaut commune à toutes les installations.
+- Configuration par l'API REST, idempotente : accès anonyme interdit ; pour Maven, npm et PyPI, `<format>-proxy`
+  (registre public), `<format>-hosted` (écriture unique : une version publiée n'est jamais écrasée) et
+  `<format>-group` (les deux réunis, l'adresse à donner aux outils de build). Les dépôts créés d'office par Nexus,
+  en doublon, sont retirés.
+- Admin : `admin`, mot de passe dans `~/.devzone/nexus-admin-password`.
+- Limites de l'édition Community : pas de connexion par Zitadel (SAML/OIDC réservés à la Pro), pas de haute
+  disponibilité, plafonds d'usage, télémétrie d'usage envoyée à Sonatype. Images et charts passent par Harbor.
 
 ## TLS local (HTTPS partout)
 

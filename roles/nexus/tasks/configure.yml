@@ -1,0 +1,138 @@
+---
+# Configuration de Nexus par son API REST (idempotente : rien n'est recréé s'il existe déjà).
+
+- name: Préparer l'accès à l'API Nexus
+  ansible.builtin.set_fact:
+    nexus_api: "https://{{ nexus_host }}/service/rest/v1"
+
+- name: Attendre que Nexus accepte les écritures
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/status/writable"
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_writable
+  until: nexus_writable.status == 200
+  retries: 60
+  delay: 10
+
+- name: Lire l'état de l'accès anonyme
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/anonymous"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_anonymous
+  no_log: true
+
+- name: Interdire l'accès anonyme
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/anonymous"
+    method: PUT
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { enabled: false, userId: anonymous, realmName: NexusAuthorizingRealm }
+  when: nexus_anonymous.json.enabled
+  changed_when: true
+  no_log: true
+
+- name: Construire la liste des dépôts (proxy, hébergé, groupe par format)
+  ansible.builtin.set_fact:
+    nexus_wanted: >-
+      [{% for r in nexus_repositories %}
+        {% set path = 'maven' if r.format == 'maven2' else r.format %}
+        {"name": "{{ r.name }}-proxy", "path": "{{ path }}/proxy", "format": "{{ r.format }}", "kind": "proxy", "remote": "{{ r.remote }}"},
+        {"name": "{{ r.name }}-hosted", "path": "{{ path }}/hosted", "format": "{{ r.format }}", "kind": "hosted"},
+        {"name": "{{ r.name }}-group", "path": "{{ path }}/group", "format": "{{ r.format }}", "kind": "group",
+         "members": ["{{ r.name }}-hosted", "{{ r.name }}-proxy"]}{{ "," if not loop.last }}
+      {% endfor %}]
+
+- name: Lister les dépôts existants
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_existing
+  no_log: true
+
+- name: Créer les dépôts manquants
+  vars:
+    nexus_storage: { blobStoreName: default, strictContentTypeValidation: true }
+    nexus_maven: { versionPolicy: RELEASE, layoutPolicy: STRICT, contentDisposition: INLINE }
+    nexus_body_hosted:
+      name: "{{ item.name }}"
+      online: true
+      storage: "{{ nexus_storage | combine({'writePolicy': 'ALLOW_ONCE'}) }}"
+    nexus_body_proxy:
+      name: "{{ item.name }}"
+      online: true
+      storage: "{{ nexus_storage }}"
+      proxy: { remoteUrl: "{{ item.remote if item.kind == 'proxy' else '' }}", contentMaxAge: 1440, metadataMaxAge: 1440 }
+      negativeCache: { enabled: true, timeToLive: 1440 }
+      httpClient: { blocked: false, autoBlock: true }
+    nexus_body_group:
+      name: "{{ item.name }}"
+      online: true
+      storage: "{{ nexus_storage }}"
+      group: { memberNames: "{{ item.members if item.kind == 'group' else [] }}" }
+    nexus_body: >-
+      {{ (nexus_body_hosted if item.kind == 'hosted' else nexus_body_proxy if item.kind == 'proxy' else nexus_body_group)
+         | combine({'maven': nexus_maven} if item.format == 'maven2' and item.kind != 'group' else {}) }}
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories/{{ item.path }}"
+    method: POST
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: "{{ nexus_body }}"
+    status_code: [201]
+  loop: "{{ nexus_wanted }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.name not in (nexus_existing.json | map(attribute='name') | list)
+  changed_when: true
+
+- name: Retirer les dépôts créés d'office par Nexus (doublons de la convention du projet)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories/{{ item }}"
+    method: DELETE
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ nexus_default_repositories_removed }}"
+  when: item in (nexus_existing.json | map(attribute='name') | list)
+  changed_when: true
+  no_log: true
+
+- name: Lire les contrôles de santé de Nexus
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/status/check"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_health
+  no_log: true
+
+- name: Rechiffrer les secrets de Nexus avec la clé propre (si la clé par défaut est encore utilisée)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/secrets/encryption/re-encrypt"
+    method: PUT
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { secretKeyId: "{{ nexus_secret_key_id }}" }
+    status_code: [200, 202]
+  when: not nexus_health.json['Default Secret Encryption Key'].healthy
+  changed_when: true
+  no_log: true

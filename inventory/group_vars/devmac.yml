@@ -114,6 +114,7 @@ traefik_hosts:
   - "{{ argocd_host }}"
   - "{{ identity_host }}"
   - "{{ harbor_host }}"
+  - "{{ nexus_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -185,3 +186,34 @@ harbor_registry_storage: 20Gi
 harbor_db_storage: 5Gi
 # Projet Zitadel commun aux applications de la plateforme (clients OIDC)
 identity_project: devzone
+
+# Nexus Repository Community Edition : bibliothèques Maven, npm, PyPI (Harbor gère les images et charts).
+# Limites de la CE : pas de SSO natif, plafonds d'usage (composants et requêtes par jour).
+nexus_namespace: nexus
+nexus_host: "nexus.{{ devzone_domain }}"
+# Image officielle épinglée : sans fichier de licence, Nexus démarre en édition Community
+nexus_image: sonatype/nexus3:3.99.2
+nexus_data_storage: 30Gi
+# Classe de stockage du cluster
+nexus_storage_class: standard
+nexus_db_storage: 5Gi
+nexus_jvm_params: "-Xms1g -Xmx2g -XX:MaxDirectMemorySize=1g"
+nexus_cpu_request: 500m
+nexus_memory_request: 3Gi
+nexus_memory_limit: 4Gi
+# Dépôts par format : un proxy vers le registre public, un dépôt hébergé, un groupe qui réunit les deux
+nexus_repositories:
+  - { format: maven2, name: maven, remote: "https://repo1.maven.org/maven2/" }
+  - { format: npm, name: npm, remote: "https://registry.npmjs.org/" }
+  - { format: pypi, name: pypi, remote: "https://pypi.org/" }
+# Dépôts créés d'office par Nexus, en doublon avec la convention <format>-proxy/-hosted/-group : retirés
+nexus_default_repositories_removed:
+  - maven-central
+  - maven-public
+  - maven-releases
+  - maven-snapshots
+  - nuget-group
+  - nuget-hosted
+  - nuget.org-proxy
+# Identifiant de la clé de chiffrement des secrets de Nexus (la clé elle-même est générée dans ~/.devzone)
+nexus_secret_key_id: devzone-1

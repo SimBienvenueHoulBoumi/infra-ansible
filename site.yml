@@ -29,6 +29,8 @@
       tags: [identity]
     - role: harbor
       tags: [harbor]
+    - role: nexus
+      tags: [nexus]
     - role: operator
       tags: [operator]
     - role: gitops

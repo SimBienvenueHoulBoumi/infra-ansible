@@ -1,0 +1,214 @@
+---
+# Nexus Repository CE (image officielle, manifestes propres : le chart nxrm-ha force une licence Pro),
+# base PostgreSQL (CloudNativePG), stockage persistant, derrière Traefik,
+# configuré par l'API REST (pas d'accès anonyme, dépôts proxy/hébergés/groupes, validation stricte).
+
+- name: Générer ou relire les secrets de Nexus
+  ansible.builtin.set_fact:
+    nexus_admin_seed: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-admin-seed',
+      length=20, chars=['ascii_letters', 'digits']) }}
+    nexus_db_password: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-db-password',
+      length=32, chars=['ascii_letters', 'digits']) }}
+    nexus_encryption_key: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-secret-key',
+      length=32, chars=['ascii_letters', 'digits']) }}
+  no_log: true
+
+- name: Construire le mot de passe admin
+  ansible.builtin.set_fact:
+    nexus_admin_password: "{{ nexus_admin_seed }}-Aa1"
+  no_log: true
+
+- name: Écrire le mot de passe admin lisible (~/.devzone/nexus-admin-password)
+  ansible.builtin.copy:
+    content: "{{ nexus_admin_password }}\n"
+    dest: "{{ identity_secrets_dir }}/nexus-admin-password"
+    mode: "0600"
+  no_log: true
+
+- name: Créer le namespace de Nexus
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ nexus_namespace }}"
+
+- name: Créer les secrets de Nexus (base, admin initial, clé de chiffrement)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: "{{ item.type }}"
+      metadata:
+        name: "{{ item.name }}"
+        namespace: "{{ nexus_namespace }}"
+      stringData: "{{ item.data }}"
+  loop:
+    - name: nexus-db-app
+      type: kubernetes.io/basic-auth
+      data: { username: nexus, password: "{{ nexus_db_password }}" }
+    - name: nexus-admin
+      type: Opaque
+      data: { password: "{{ nexus_admin_password }}" }
+    # Clé propre de chiffrement des secrets stockés par Nexus (sinon clé par défaut, commune à toutes les installations)
+    - name: nexus-secrets
+      type: Opaque
+      data:
+        nexus-secrets.json: >-
+          {{ {'active': nexus_secret_key_id, 'keys': [{'id': nexus_secret_key_id, 'key': nexus_encryption_key}]} | to_json }}
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Créer la base PostgreSQL de Nexus (CloudNativePG) et attendre qu'elle soit prête
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 600
+    definition:
+      apiVersion: postgresql.cnpg.io/v1
+      kind: Cluster
+      metadata:
+        name: nexus-db
+        namespace: "{{ nexus_namespace }}"
+      spec:
+        instances: 1
+        storage:
+          size: "{{ nexus_db_storage }}"
+        bootstrap:
+          initdb:
+            database: nexus
+            owner: nexus
+            secret:
+              name: nexus-db-app
+
+- name: Déployer Nexus (service, StatefulSet, Ingress Traefik) et attendre qu'il soit prêt
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 900
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        labels: { app.kubernetes.io/name: nexus }
+      spec:
+        selector: { app.kubernetes.io/name: nexus }
+        ports:
+          - { name: http, port: 8081, targetPort: http }
+    - apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        labels: { app.kubernetes.io/name: nexus }
+      spec:
+        serviceName: nexus
+        replicas: 1
+        selector:
+          matchLabels: { app.kubernetes.io/name: nexus }
+        template:
+          metadata:
+            labels: { app.kubernetes.io/name: nexus }
+          spec:
+            securityContext:
+              runAsUser: 200
+              runAsGroup: 200
+              fsGroup: 200
+              runAsNonRoot: true
+              seccompProfile: { type: RuntimeDefault }
+            containers:
+              - name: nexus
+                image: "{{ nexus_image }}"
+                ports:
+                  - { name: http, containerPort: 8081 }
+                env:
+                  - name: INSTALL4J_ADD_VM_PARAMS
+                    value: >-
+                      {{ nexus_jvm_params }} -Djava.util.prefs.userRoot=/nexus-data/javaprefs
+                      -Dnexus.datastore.enabled=true
+                  # Connexion PostgreSQL par variables d'environnement : le mot de passe vient du secret
+                  # et n'apparaît pas dans les arguments du processus
+                  - name: NEXUS_DATASTORE_NEXUS_JDBCURL
+                    value: "jdbc:postgresql://nexus-db-rw.{{ nexus_namespace }}.svc.cluster.local:5432/nexus?sslmode=require"
+                  - name: NEXUS_DATASTORE_NEXUS_USERNAME
+                    value: nexus
+                  - name: NEXUS_DATASTORE_NEXUS_PASSWORD
+                    valueFrom:
+                      secretKeyRef: { name: nexus-db-app, key: password }
+                  - name: NEXUS_SECRETS_KEY_FILE
+                    value: /etc/nexus-secrets/nexus-secrets.json
+                  - name: NEXUS_SECURITY_RANDOMPASSWORD
+                    value: "false"
+                  - name: NEXUS_SECURITY_INITIAL_PASSWORD
+                    valueFrom:
+                      secretKeyRef: { name: nexus-admin, key: password }
+                resources:
+                  requests: { cpu: "{{ nexus_cpu_request }}", memory: "{{ nexus_memory_request }}" }
+                  limits: { memory: "{{ nexus_memory_limit }}" }
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: { drop: [ALL] }
+                startupProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 10
+                  failureThreshold: 60
+                readinessProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 15
+                livenessProbe:
+                  httpGet: { path: /service/rest/v1/status, port: http }
+                  periodSeconds: 30
+                  failureThreshold: 5
+                volumeMounts:
+                  - { name: nexus-data, mountPath: /nexus-data }
+                  - { name: nexus-secrets, mountPath: /etc/nexus-secrets, readOnly: true }
+            volumes:
+              - name: nexus-secrets
+                secret: { secretName: nexus-secrets }
+        volumeClaimTemplates:
+          - metadata: { name: nexus-data }
+            spec:
+              accessModes: [ReadWriteOnce]
+              storageClassName: "{{ nexus_storage_class }}"
+              resources:
+                requests: { storage: "{{ nexus_data_storage }}" }
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: nexus
+        namespace: "{{ nexus_namespace }}"
+        annotations:
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/name: Nexus
+          gethomepage.dev/group: Plateforme
+          gethomepage.dev/icon: nexus.png
+          gethomepage.dev/description: Bibliothèques Maven, npm, PyPI
+          gethomepage.dev/href: "https://{{ nexus_host }}"
+          gethomepage.dev/pod-selector: app.kubernetes.io/name=nexus
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ nexus_host }}"
+            http:
+              paths:
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+- name: Configurer Nexus par son API
+  ansible.builtin.include_tasks: configure.yml
