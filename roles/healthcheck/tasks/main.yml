@@ -12,6 +12,12 @@
     - "{{ autonomy_log_dir }}"
     - "{{ autonomy_agents_dir }}"
 
+- name: Écrire la liste des adresses surveillées
+  ansible.builtin.copy:
+    content: "{{ healthcheck_urls | join('\n') }}\n"
+    dest: "{{ autonomy_bin_dir }}/devzone-health.urls"
+    mode: "0644"
+
 - name: Déployer le script de surveillance
   ansible.builtin.template:
     src: devzone-health.sh.j2

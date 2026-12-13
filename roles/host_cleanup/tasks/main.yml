@@ -31,4 +31,5 @@
     - "{{ autonomy_agents_dir }}/{{ autostart_label }}.plist"
     - "{{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist"
     - "{{ autonomy_bin_dir }}/devzone-health.sh"
+    - "{{ autonomy_bin_dir }}/devzone-health.urls"
     - "{{ autonomy_log_dir }}/health"
