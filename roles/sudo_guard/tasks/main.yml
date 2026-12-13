@@ -2,7 +2,7 @@
 # Garde-fou sudo, exécuté en premier par site.yml et reset.yml (tag always).
 # Applique la politique : seul un compte admin peut lancer ces playbooks, avec mot de passe.
 # 1. Refuse de continuer si le compte n'est pas admin.
-# 2. Invalide le cache sudo, puis vérifie le mot de passe saisi au lancement avec une tâche become
+# 2. Invalide le cache sudo, puis vérifie le mot de passe donné par -K avec une tâche become
 #    limitée à 15 s : un mot de passe faux  fait échouer le run au lieu de le figer.
 # 3. Retire la règle NOPASSWD du compte (sudoers), validée par visudo.
 # 4. Échoue si une règle NOPASSWD subsiste.
@@ -36,7 +36,7 @@
       ansible.builtin.fail:
         msg:
           - "sudo n'a pas accepté le mot de passe en 15 s."
-          - "Cause la plus fréquente : une faute de frappe (la saisie est invisible). Relancer et saisir le bon mot de passe."
+          - "Cause la plus fréquente : une faute de frappe (la saisie est invisible). Relancer avec -K et saisir le bon mot de passe."
 
 - name: Retirer la règle NOPASSWD du compte (validée par visudo)
   ansible.builtin.lineinfile:

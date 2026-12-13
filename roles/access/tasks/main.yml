@@ -1,5 +1,5 @@
 ---
-# Exige les droits root (sudo) : le mot de passe est demandé au lancement (ansible.cfg).
+# Exige les droits root (sudo) : lancer avec -K.
 - name: Déployer le LaunchDaemon du port-forward Traefik (127.0.0.1:80 et 443)
   ansible.builtin.template:
     src: forward.plist.j2

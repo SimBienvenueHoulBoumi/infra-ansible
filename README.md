@@ -124,7 +124,7 @@ devcontainer Ubuntu, ils devront être adaptés : c'est la prochaine étape.
 
 ## Premier lancement (macOS)
 
-1. `ansible-playbook site.yml` : garde-fou sudo, VM, Traefik, TLS, accès navigateur, Argo CD.
+1. `ansible-playbook site.yml -K` : garde-fou sudo, VM, Traefik, TLS, accès navigateur, Argo CD.
 2. Exporter la clé de déploiement, puis `ansible-playbook gitops.yml`.
 
 Ou tout en une fois : `bash scripts/initialiser.sh`.
@@ -159,7 +159,7 @@ kubectl get pods -A                                 # après update-context
 2. **VM à moitié créée** : la supprimer avant de relancer :
    ```bash
    minikube delete -p devzone
-   ansible-playbook site.yml
+   ansible-playbook site.yml -K
    ```
 3. **Journal détaillé** : `minikube logs -p devzone` ou `~/.minikube/logs/lastStart.txt`.
 
@@ -188,7 +188,7 @@ Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli`
     (`# BEGIN/END devzone traefik`).
 
 ```bash
-ansible-playbook site.yml --tags traefik,access   # le mot de passe sudo est demandé au lancement (ansible.cfg)
+ansible-playbook site.yml --tags traefik,access -K   # -K : mot de passe sudo, demandé une fois pour tout le run
 ```
 
 Ajouter un nom d'hôte : l'ajouter à `traefik_hosts` dans `inventory/group_vars/devmac.yml`, puis
@@ -210,7 +210,7 @@ Limites :
   (`security add-trusted-cert`, root). Le navigateur fait alors confiance aux certificats émis.
 
 ```bash
-ansible-playbook site.yml --tags certs,access
+ansible-playbook site.yml --tags certs,access -K
 ```
 
 Limites :
@@ -239,7 +239,7 @@ Le port-forward n'est rechargé que si son LaunchDaemon a changé.
 Désinstallation complète (demande une confirmation dans `initialiser.sh`, droits root requis) :
 
 ```bash
-ansible-playbook reset.yml
+ansible-playbook reset.yml -K
 ```
 
 Les formules Homebrew ne sont pas retirées : elles peuvent servir à d'autres projets.

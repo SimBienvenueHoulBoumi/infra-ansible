@@ -27,13 +27,13 @@ echo "== 2/4 Réinitialisation (optionnelle)"
 echo "   Supprime TOUS les profils minikube, ~/.minikube, ~/.docker, le port-forward, le bloc /etc/hosts et la CA."
 read -r -p "   Repartir de zéro ? [oui/NON] " reponse
 if [ "$reponse" = "oui" ]; then
-  ansible-playbook reset.yml
+  ansible-playbook reset.yml -K
 else
   echo "   réinitialisation ignorée : l'existant est conservé"
 fi
 
 echo "== 3/4 Poste complet (sudo, VM, Traefik, TLS, accès navigateur, Argo CD)"
-ansible-playbook site.yml
+ansible-playbook site.yml -K
 
 echo "== 4/4 Racine GitOps (app of apps)"
 ansible-playbook gitops.yml
