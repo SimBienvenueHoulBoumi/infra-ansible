@@ -14,11 +14,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/backup"
+	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/cluster"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/config"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/health"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/httpx"
@@ -40,13 +42,15 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
+		return errors.New("commande attendue : cluster-up | health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
 	}
 	switch args[0] {
+	case "cluster-up":
+		return runClusterUp(ctx, cfg)
 	case "health":
 		return runHealth(ctx, cfg)
 	case "backup":
@@ -64,6 +68,26 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 	default:
 		return fmt.Errorf("commande inconnue : %s", args[0])
 	}
+}
+
+// runClusterUp démarre le cluster seulement s'il est arrêté (appelé par le démarrage automatique).
+func runClusterUp(ctx context.Context, cfg *config.Config) error {
+	c := cfg.Cluster
+	status := func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		return exec.CommandContext(ctx, name, args...).Output()
+	}
+	start := func(ctx context.Context) error {
+		cmd := exec.CommandContext(ctx, c.Minikube, "start", "-p", c.Profile)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		return cmd.Run()
+	}
+	started, err := cluster.Up(ctx, c.Minikube, c.Profile, status, start)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s cluster %s : %s\n", time.Now().Format("2006-01-02 15:04:05"), c.Profile,
+		map[bool]string{true: "démarré", false: "déjà en marche, rien à faire"}[started])
+	return nil
 }
 
 func runHealth(ctx context.Context, cfg *config.Config) error {

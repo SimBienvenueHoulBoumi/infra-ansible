@@ -41,9 +41,13 @@ type Route struct {
 // Config est la configuration complète.
 type Config struct {
 	KubeContext string `json:"kubeContext"`
-	CAFile      string `json:"caFile"`
-	StateDir    string `json:"stateDir"`
-	Health      struct {
+	Cluster     struct {
+		Minikube string `json:"minikube"`
+		Profile  string `json:"profile"`
+	} `json:"cluster"`
+	CAFile   string `json:"caFile"`
+	StateDir string `json:"stateDir"`
+	Health   struct {
 		URLs []string `json:"urls"`
 	} `json:"health"`
 	Backup struct {

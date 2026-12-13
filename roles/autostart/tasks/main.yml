@@ -1,6 +1,6 @@
 ---
 # Démarrage automatique : un LaunchAgent (session utilisateur, sans droits root) relance le cluster à
-# l'ouverture de session. Les réglages du profil (CPU, mémoire, CNI, réseau) sont conservés par minikube.
+# l'ouverture de session, seulement s'il est arrêté (devzonectl cluster-up). Les réglages du profil (CPU, mémoire, CNI, réseau) sont conservés par minikube.
 # Le port-forward Traefik (LaunchDaemon, KeepAlive) se reconnecte seul une fois le cluster prêt.
 
 - name: Créer les dossiers des journaux et des LaunchAgents
@@ -26,7 +26,7 @@
   failed_when: false
   check_mode: false
 
-- name: Charger le LaunchAgent (il lance aussi minikube start, sans effet sur un cluster déjà démarré)
+- name: Charger le LaunchAgent (devzonectl cluster-up ne démarre le cluster que s'il est arrêté)
   ansible.builtin.command: >-
     launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ autostart_label }}.plist
   when: autostart_loaded.rc != 0

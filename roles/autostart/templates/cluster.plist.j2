@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Géré par Ansible (rôle autostart) : relance le cluster devzone à l'ouverture de la session. -->
+<!-- Géré par Ansible (rôle autostart) : relance le cluster devzone à l'ouverture de la session,
+     seulement s'il est arrêté (devzonectl cluster-up : un minikube start sur un cluster en marche le perturbe). -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -7,10 +8,10 @@
   <string>{{ autostart_label }}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{{ minikube_bin }}</string>
-    <string>start</string>
-    <string>-p</string>
-    <string>{{ minikube_profile }}</string>
+    <string>{{ devzonectl_bin }}</string>
+    <string>-config</string>
+    <string>{{ devzonectl_config }}</string>
+    <string>cluster-up</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
