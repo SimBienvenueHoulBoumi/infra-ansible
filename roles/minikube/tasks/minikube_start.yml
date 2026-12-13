@@ -26,7 +26,8 @@
     - name: Expliquer l'échec du démarrage
       ansible.builtin.fail:
         msg:
-          - "minikube start n'a pas abouti en {{ minikube_start_timeout }} s."
+          - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
+          - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
           - "Cause la plus fréquente sur macOS : la permission Réseau local. La VM démarre, mais minikube"
           - "ne peut pas la joindre en SSH (no route to host vers 192.168.64.x:22)."
           - "Correctif : Réglages Système > Confidentialité et sécurité > Réseau local, activer l'application"
