@@ -221,7 +221,12 @@
     label: "{{ item.kind }}/{{ item.metadata.name }}"
 
 - name: Restaurer les fichiers des dépôts si le volume est vide et sauvegardé
-  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files nexus-blobs"
+  # Base restaurée à l'instant : ses fichiers doivent l'être aussi, même si l'application a déjà écrit ses
+  # fichiers de démarrage (--merge : sans exiger un volume vide, sans rien écraser). Sinon la base référencerait
+  # des fichiers absents (constaté sur Nexus : BLOB DATA LOSS).
+  ansible.builtin.command: >-
+    {{ devzonectl_bin }} -config {{ devzonectl_config }} restore files nexus-blobs
+    {{ '--merge' if nexus_restore_db is changed else '' }}
   register: nexus_restore_files
   changed_when: nexus_restore_files.stdout == 'restauré'
   notify: redémarrer nexus

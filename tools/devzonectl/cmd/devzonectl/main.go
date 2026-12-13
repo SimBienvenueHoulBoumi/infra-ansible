@@ -39,7 +39,7 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
+		return errors.New("commande attendue : backup | restore db <nom> | restore files <nom> [--merge] | verify routes|sso|backups|nexus|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -49,10 +49,13 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 	case "backup":
 		return runBackup(ctx, cfg)
 	case "restore":
-		if len(args) != 3 {
-			return errors.New("usage : restore db|files <nom>")
+		// --merge (fichiers seulement) : restaurer sans exiger un volume vide et sans rien écraser, après la
+		// restauration de la base liée
+		merge := len(args) == 4 && args[1] == "files" && args[3] == "--merge"
+		if len(args) != 3 && !merge {
+			return errors.New("usage : restore db <nom> | restore files <nom> [--merge]")
 		}
-		return runRestore(ctx, cfg, args[1], args[2])
+		return runRestore(ctx, cfg, args[1], args[2], merge)
 	case "verify":
 		if len(args) != 2 {
 			return errors.New("usage : verify routes|sso|backups|nexus|all")
@@ -105,7 +108,7 @@ func runBackup(ctx context.Context, cfg *config.Config) error {
 	return nil
 }
 
-func runRestore(ctx context.Context, cfg *config.Config, kind, name string) error {
+func runRestore(ctx context.Context, cfg *config.Config, kind, name string, merge bool) error {
 	r, err := runner(cfg)
 	if err != nil {
 		return err
@@ -128,7 +131,11 @@ func runRestore(ctx context.Context, cfg *config.Config, kind, name string) erro
 		if !ok {
 			return fmt.Errorf("volume inconnu : %s", name)
 		}
-		restored, err = r.RestoreVolume(ctx, v)
+		if merge {
+			restored, err = r.RestoreVolumeMerge(ctx, v)
+		} else {
+			restored, err = r.RestoreVolume(ctx, v)
+		}
 	default:
 		return fmt.Errorf("type inconnu : %s (db ou files)", kind)
 	}
