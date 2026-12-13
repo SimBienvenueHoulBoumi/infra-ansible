@@ -1,0 +1,10 @@
+# Priorité basse pour les jobs CI : en cas de manque de ressources, la plateforme (priorité 0) passe avant et
+# peut évincer un job ; un job n'évince jamais rien (preemptionPolicy: Never).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: {{ gitlab_runner_priority_class }}
+value: {{ gitlab_runner_priority_value }}
+preemptionPolicy: Never
+globalDefault: false
+description: Jobs CI GitLab, servis après la plateforme.

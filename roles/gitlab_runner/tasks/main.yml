@@ -1,6 +1,12 @@
 ---
-# Runner GitLab : exécute les jobs CI dans des pods Kubernetes bornés.
-# Non branché dans site.yml tant que GitLab n'existe pas (URL et token à fournir).
+# Runner GitLab (executor Kubernetes) : chaque job est un pod borné, sans privilège, dans gitlab_runner_jobs_namespace.
+# Protections contre la saturation (valeurs dans l'inventaire) :
+#   - concurrent : nombre maximal de jobs simultanés, les suivants attendent leur tour ;
+#   - requêtes/limites CPU et mémoire pour chaque conteneur du job (build, helper, services) ;
+#   - LimitRange : valeurs par défaut et maximum par conteneur ;
+#   - ResourceQuota : enveloppe totale de tous les jobs, le reste de la VM est garanti à la plateforme ;
+#   - PriorityClass basse sans préemption : en cas de manque, Kubernetes sert d'abord la plateforme.
+# Jeton du runner créé par l'API GitLab, vérifié à chaque passage et recréé s'il n'est plus valide.
 
 - name: Ajouter le dépôt Helm GitLab
   kubernetes.core.helm_repository:
@@ -9,8 +15,7 @@
 
 - name: Créer le namespace du runner et celui des jobs
   kubernetes.core.k8s:
-    context: "{{ argocd_kube_context }}"
-    state: present
+    context: "{{ minikube_profile }}"
     definition:
       apiVersion: v1
       kind: Namespace
@@ -20,16 +25,70 @@
     - "{{ gitlab_runner_namespace }}"
     - "{{ gitlab_runner_jobs_namespace }}"
 
-- name: Plafonner les ressources des jobs (ResourceQuota)
+- name: Poser les protections du namespace des jobs (quota, limites par conteneur, priorité basse, droits)
   kubernetes.core.k8s:
-    context: "{{ argocd_kube_context }}"
-    state: present
-    template: jobs-quota.yaml.j2
+    context: "{{ minikube_profile }}"
+    definition: "{{ lookup('ansible.builtin.template', item) | from_yaml_all | list }}"
+  loop:
+    - jobs-quota.yaml.j2
+    - jobs-limits.yaml.j2
+    - jobs-priority.yaml.j2
+    - jobs-rbac.yaml.j2
 
-- name: Créer le secret contenant le token du runner (jamais en clair dans Git)
+- name: Déposer la CA locale pour joindre GitLab en HTTPS (fichier nommé d'après l'hôte, attendu par le runner)
   kubernetes.core.k8s:
-    context: "{{ argocd_kube_context }}"
-    state: present
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: gitlab-runner-certs
+        namespace: "{{ gitlab_runner_namespace }}"
+      type: Opaque
+      stringData: "{{ {gitlab_host ~ '.crt': lookup('ansible.builtin.file', certs_ca_file)} }}"
+
+- name: Lire le jeton actuel du runner
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ gitlab_runner_namespace }}"
+    name: "{{ gitlab_runner_token_secret }}"
+  register: gitlab_runner_secret
+  no_log: true
+
+- name: Vérifier auprès de GitLab que ce jeton est toujours valide
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/runners/verify"
+    method: POST
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { token: "{{ gitlab_runner_secret.resources[0].data['runner-token'] | b64decode }}" }
+    status_code: [200, 403]
+  register: gitlab_runner_verify
+  when: gitlab_runner_secret.resources | length > 0
+  no_log: true
+
+- name: Créer un runner d'instance par l'API (jeton absent ou invalide)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/user/runners"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      runner_type: instance_type
+      description: "{{ gitlab_runner_description }}"
+      run_untagged: true
+    status_code: [201]
+  register: gitlab_runner_created
+  when: gitlab_runner_secret.resources | length == 0 or gitlab_runner_verify.status != 200
+  changed_when: true
+  no_log: true
+
+- name: Ranger le jeton du runner dans un secret (jamais dans Git ni sur disque)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    force: true
     definition:
       apiVersion: v1
       kind: Secret
@@ -38,7 +97,9 @@
         namespace: "{{ gitlab_runner_namespace }}"
       type: Opaque
       stringData:
-        runner-token: "{{ lookup('ansible.builtin.env', 'GITLAB_RUNNER_TOKEN') }}"
+        runner-registration-token: ""
+        runner-token: "{{ gitlab_runner_created.json.token }}"
+  when: gitlab_runner_created.json is defined # un runner vient d'être créé
   no_log: true
 
 - name: Installer le runner GitLab (chart épinglé)
@@ -47,7 +108,21 @@
     chart_ref: "{{ gitlab_runner_chart_repo_name }}/gitlab-runner"
     chart_version: "{{ gitlab_runner_chart_version }}"
     release_namespace: "{{ gitlab_runner_namespace }}"
-    context: "{{ argocd_kube_context }}"
+    context: "{{ minikube_profile }}"
     values: "{{ lookup('ansible.builtin.template', 'values.yaml.j2') | from_yaml }}"
     wait: true
     wait_timeout: 10m
+
+- name: Redémarrer le runner si son jeton vient de changer
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    kind: Deployment
+    namespace: "{{ gitlab_runner_namespace }}"
+    name: gitlab-runner
+    definition:
+      spec:
+        template:
+          metadata:
+            annotations:
+              devzone/runner-token-rotated: "{{ now(utc=true).isoformat() }}"
+  when: gitlab_runner_created.json is defined # un runner vient d'être créé

@@ -1,0 +1,19 @@
+# Valeurs par défaut pour un conteneur sans requêtes ni limites (sinon le quota le refuserait), et maximum par
+# conteneur : un job ne peut pas demander plus, même en surchargeant ses variables.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: gitlab-jobs-limits
+  namespace: {{ gitlab_runner_jobs_namespace }}
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        cpu: "{{ gitlab_runner_helper_cpu_request }}"
+        memory: "{{ gitlab_runner_helper_memory_request }}"
+      default:
+        cpu: "{{ gitlab_runner_helper_cpu_limit }}"
+        memory: "{{ gitlab_runner_helper_memory_limit }}"
+      max:
+        cpu: "{{ gitlab_runner_job_cpu_limit }}"
+        memory: "{{ gitlab_runner_job_memory_limit }}"
