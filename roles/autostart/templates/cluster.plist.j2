@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Géré par Ansible (rôle autostart) : relance le cluster devzone à l'ouverture de la session. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ autostart_label }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{{ minikube_bin }}</string>
+    <string>start</string>
+    <string>-p</string>
+    <string>{{ minikube_profile }}</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>{{ autonomy_path }}</string>
+    <key>HOME</key>
+    <string>{{ ansible_facts['env']['HOME'] }}</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{{ autonomy_log_dir }}/cluster.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{ autonomy_log_dir }}/cluster.log</string>
+</dict>
+</plist>

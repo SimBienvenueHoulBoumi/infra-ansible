@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Géré par Ansible (rôle healthcheck) : vérifie la plateforme à intervalle régulier. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>{{ healthcheck_label }}</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/sh</string>
+    <string>{{ autonomy_bin_dir }}/devzone-health.sh</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>{{ healthcheck_interval_seconds }}</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>{{ autonomy_log_dir }}/health.log</string>
+  <key>StandardErrorPath</key>
+  <string>{{ autonomy_log_dir }}/health.log</string>
+</dict>
+</plist>

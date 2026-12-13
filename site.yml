@@ -35,3 +35,7 @@
       tags: [operator]
     - role: gitops
       tags: [gitops]
+    - role: autostart
+      tags: [autostart]
+    - role: healthcheck
+      tags: [healthcheck]

@@ -217,3 +217,20 @@ nexus_default_repositories_removed:
   - nuget.org-proxy
 # Identifiant de la clé de chiffrement des secrets de Nexus (la clé elle-même est générée dans ~/.devzone)
 nexus_secret_key_id: devzone-1
+
+# Autonomie après la mise en place : démarrage à l'ouverture de session, surveillance, sauvegardes.
+autonomy_bin_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/bin"
+autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/Library/Logs/devzone"
+autonomy_agents_dir: "{{ ansible_facts['env']['HOME'] }}/Library/LaunchAgents"
+autonomy_path: "{{ homebrew_bin_dir }}:/usr/bin:/bin:/usr/sbin:/sbin"
+autostart_label: dev.devzone.cluster
+healthcheck_label: dev.devzone.healthcheck
+healthcheck_interval_seconds: 300
+# Adresses surveillées (code HTTP attendu inférieur à 400, certificat vérifié avec la CA locale)
+healthcheck_urls:
+  - "https://{{ portal_host }}/"
+  - "https://{{ traefik_dashboard_host }}/dashboard/"
+  - "https://{{ argocd_host }}/"
+  - "https://{{ identity_host }}/ui/console"
+  - "https://{{ harbor_host }}/api/v2.0/ping"
+  - "https://{{ nexus_host }}/service/rest/v1/status"

@@ -29,6 +29,8 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `nexus` | Nexus Repository CE (CloudNativePG) : dépôts Maven, npm, PyPI configurés par API, pas d'accès anonyme |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
 | `gitops` | clé de déploiement créée et enregistrée sur GitHub si besoin, racine GitOps |
+| `autostart` | cluster relancé à l'ouverture de la session macOS |
+| `healthcheck` | surveillance toutes les 5 min, notification macOS en cas de panne ou de retour |
 
 Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
 `https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`,
@@ -226,6 +228,16 @@ Argo CD par Zitadel, protection du portail.
 - Admin : `admin`, mot de passe dans `~/.devzone/nexus-admin-password`.
 - Limites de l'édition Community : pas de connexion par Zitadel (SAML/OIDC réservés à la Pro), pas de haute
   disponibilité, plafonds d'usage, télémétrie d'usage envoyée à Sonatype. Images et charts passent par Harbor.
+
+## Autonomie après la mise en place
+
+- **Démarrage automatique** (`autostart`) : un LaunchAgent relance le cluster à l'ouverture de la session
+  macOS. Le port-forward Traefik, la réécriture CoreDNS et `/etc/hosts` de la VM se rétablissent ensuite seuls.
+  Journal : `~/Library/Logs/devzone/cluster.log`.
+- **Surveillance** (`healthcheck`) : toutes les 5 minutes, chaque adresse est vérifiée avec la CA locale ; une
+  notification macOS signale une panne ou un retour (une seule par changement d'état).
+  Journal : `~/Library/Logs/devzone/health.log`.
+- Retirés par `reset.yml` avec le reste.
 
 ## TLS local (HTTPS partout)
 
