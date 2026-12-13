@@ -203,8 +203,8 @@ Limites :
 
 ## Exposition imposée par Traefik (Kyverno)
 
-- Rôle `policies` : Kyverno (chart épinglé 3.10.0) et la `ClusterPolicy` `restrict-service-types`, en mode
-  `Enforce` : un `Service` de type `NodePort` ou `LoadBalancer` est refusé à la création (hors
+- Rôle `policies` : Kyverno (chart épinglé 3.10.0) et la `ValidatingPolicy` `restrict-service-types`
+  (format CEL, seul accepté par Kyverno 1.20), en mode `Deny` : un `Service` de type `NodePort` ou `LoadBalancer` est refusé à la création (hors
   `kube-system` et `kyverno`). Une application s'expose par un `Ingress` (classe `traefik`) ou un `IngressRoute`.
 - Argo CD est exposé ainsi : `https://argocd.localhost` (Ingress Traefik, HTTPS terminé par Traefik,
   `server.insecure: true` côté Argo CD).
@@ -212,7 +212,7 @@ Limites :
 
 Vérifier la règle :
 ```bash
-kubectl --context devzone get clusterpolicy restrict-service-types
+kubectl --context devzone get validatingpolicy restrict-service-types
 kubectl --context devzone create service nodeport test --tcp=80   # doit être refusé
 ```
 

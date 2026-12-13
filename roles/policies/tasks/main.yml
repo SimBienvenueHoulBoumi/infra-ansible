@@ -17,35 +17,31 @@
     wait_timeout: 10m
 
 - name: Interdire les Service NodePort et LoadBalancer
+  # Kyverno 1.20 n'accepte plus les ClusterPolicy (kyverno.io) : format ValidatingPolicy en CEL.
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
     definition:
-      apiVersion: kyverno.io/v1
-      kind: ClusterPolicy
+      apiVersion: policies.kyverno.io/v1
+      kind: ValidatingPolicy
       metadata:
         name: restrict-service-types
         annotations:
           policies.kyverno.io/title: Exposition uniquement via Traefik
-          policies.kyverno.io/description: >-
-            Refuse les Service de type NodePort ou LoadBalancer : une application
-            s'expose par un Ingress ou un IngressRoute (Traefik).
       spec:
-        background: true
-        rules:
-          - name: clusterip-uniquement
-            match:
-              any:
-                - resources:
-                    kinds: [Service]
-            exclude:
-              any:
-                - resources:
-                    namespaces: [kube-system, "{{ policies_namespace }}"]
-            validate:
-              failureAction: Enforce
-              message: >-
-                Service NodePort et LoadBalancer interdits : exposer l'application
-                par un Ingress (classe traefik) ou un IngressRoute.
-              pattern:
-                spec:
-                  =(type): "!NodePort & !LoadBalancer"
+        validationActions: [Deny]
+        matchConstraints:
+          resourceRules:
+            - apiGroups: [""]
+              apiVersions: [v1]
+              operations: [CREATE, UPDATE]
+              resources: [services]
+          namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: NotIn
+                values: [kube-system, "{{ policies_namespace }}"]
+        validations:
+          - expression: "!has(object.spec.type) || !(object.spec.type in ['NodePort', 'LoadBalancer'])"
+            message: >-
+              Service NodePort et LoadBalancer interdits : exposer l'application
+              par un Ingress (classe traefik) ou un IngressRoute.
