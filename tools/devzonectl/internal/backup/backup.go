@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -25,7 +26,12 @@ import (
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/kube"
 )
 
+// ErrIncompleteBackup signale une sauvegarde de base sans ses secrets associés : la restaurer laisserait
+// l'application inutilisable (ex. Zitadel sans jeton d'amorçage) ; mieux vaut repartir d'une base neuve.
+var ErrIncompleteBackup = errors.New("sauvegarde sans ses secrets associés")
+
 const (
+	secretsExt = ".secrets.json"
 	dumpExt    = ".dump"
 	archiveExt = ".tar.gz"
 	stampFmt   = "20060102-150405"
@@ -43,16 +49,49 @@ func primarySelector(d config.Database) string {
 	return "cnpg.io/cluster=" + d.Cluster + ",cnpg.io/instanceRole=primary"
 }
 
-// BackupDatabase écrit un pg_dump (format custom) et applique la rétention.
+// BackupDatabase écrit un pg_dump (format custom) et ses secrets associés, puis applique la rétention.
 func (r *Runner) BackupDatabase(ctx context.Context, d config.Database) (string, error) {
 	pod, err := r.Kube.FindPod(ctx, d.Namespace, primarySelector(d))
 	if err != nil {
 		return "", err
 	}
-	return r.capture(ctx, d.Name, dumpExt, func(f *os.File) error {
+	// Secrets lus avant le dump : s'il en manque un, aucune sauvegarde incomplète n'est écrite.
+	secrets := map[string]map[string][]byte{}
+	for _, name := range d.Secrets {
+		data, err := r.Kube.SecretData(ctx, d.Namespace, name)
+		if err != nil {
+			return "", fmt.Errorf("secret %s/%s : %w", d.Namespace, name, err)
+		}
+		secrets[name] = data
+	}
+	dump, err := r.capture(ctx, d.Name, dumpExt, func(f *os.File) error {
 		return r.Kube.Exec(ctx, d.Namespace, pod, "postgres",
 			[]string{"pg_dump", "-U", "postgres", "-Fc", "-d", d.Database}, nil, f)
 	})
+	if err != nil || len(d.Secrets) == 0 {
+		return dump, err
+	}
+	if err := writeSecrets(companion(dump), secrets); err != nil {
+		_ = os.Remove(dump) // un dump sans ses secrets ne doit pas devenir « la dernière sauvegarde »
+		return "", err
+	}
+	return dump, Prune(filepath.Dir(dump), secretsExt, r.Keep)
+}
+
+// companion renvoie le fichier de secrets associé à un dump (même horodatage).
+func companion(dump string) string { return strings.TrimSuffix(dump, dumpExt) + secretsExt }
+
+// writeSecrets écrit les secrets en JSON (0600), via un .tmp renommé.
+func writeSecrets(path string, secrets map[string]map[string][]byte) error {
+	b, err := json.Marshal(secrets)
+	if err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // BackupVolume écrit une archive tar.gz du dossier et applique la rétention.
@@ -142,6 +181,21 @@ func (r *Runner) RestoreDatabase(ctx context.Context, d config.Database) (bool, 
 	if !ok {
 		return false, nil
 	}
+	var secrets map[string]map[string][]byte
+	if len(d.Secrets) > 0 {
+		b, err := os.ReadFile(companion(dump))
+		if err != nil {
+			return false, fmt.Errorf("%s : %w", filepath.Base(dump), ErrIncompleteBackup)
+		}
+		if err := json.Unmarshal(b, &secrets); err != nil {
+			return false, fmt.Errorf("secrets de %s illisibles : %w", filepath.Base(dump), err)
+		}
+		for _, name := range d.Secrets {
+			if _, ok := secrets[name]; !ok {
+				return false, fmt.Errorf("%s sans le secret %s : %w", filepath.Base(dump), name, ErrIncompleteBackup)
+			}
+		}
+	}
 	pod, err := r.Kube.FindPod(ctx, d.Namespace, primarySelector(d))
 	if err != nil {
 		return false, err
@@ -167,6 +221,11 @@ func (r *Runner) RestoreDatabase(ctx context.Context, d config.Database) (bool, 
 	if err := r.Kube.Exec(ctx, d.Namespace, pod, "postgres", []string{"pg_restore", "-U", "postgres", "-d", d.Database,
 		"--no-owner", "--role=" + d.Owner, "--exit-on-error"}, f, &bytes.Buffer{}); err != nil {
 		return false, err
+	}
+	for _, name := range d.Secrets {
+		if _, err := r.Kube.EnsureSecret(ctx, d.Namespace, name, secrets[name]); err != nil {
+			return true, fmt.Errorf("base restaurée mais secret %s non recréé : %w", name, err)
+		}
 	}
 	return true, nil
 }

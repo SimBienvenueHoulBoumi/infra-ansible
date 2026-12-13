@@ -18,6 +18,9 @@ type Database struct {
 	Database  string `json:"database"`
 	Owner     string `json:"owner"`
 	Name      string `json:"name"`
+	// Secrets (même namespace) sauvegardés avec le dump et exigés pour le restaurer : ex. le jeton d'amorçage
+	// de Zitadel, créé une seule fois sur base vide et donc introuvable après une restauration sans lui.
+	Secrets []string `json:"secrets"`
 }
 
 // Volume est un dossier d'un pod à sauvegarder.

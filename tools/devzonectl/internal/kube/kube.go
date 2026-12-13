@@ -27,6 +27,10 @@ type Executor interface {
 	Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer) error
 	// SecretValue renvoie la valeur décodée d'une clé de secret.
 	SecretValue(ctx context.Context, namespace, name, key string) (string, error)
+	// SecretData renvoie toutes les clés d'un secret.
+	SecretData(ctx context.Context, namespace, name string) (map[string][]byte, error)
+	// EnsureSecret crée le secret s'il n'existe pas (jamais d'écrasement) ; renvoie true s'il l'a créé.
+	EnsureSecret(ctx context.Context, namespace, name string, data map[string][]byte) (bool, error)
 }
 
 // Client implémente Executor avec client-go.
@@ -120,3 +124,32 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 }
 
 func (l *limitedBuffer) String() string { return string(l.b) }
+
+// SecretData renvoie toutes les clés d'un secret.
+func (c *Client) SecretData(ctx context.Context, namespace, name string) (map[string][]byte, error) {
+	s, err := c.cs.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, err
+	}
+	return s.Data, nil
+}
+
+// EnsureSecret crée le secret s'il n'existe pas ; un secret existant n'est jamais modifié.
+func (c *Client) EnsureSecret(ctx context.Context, namespace, name string, data map[string][]byte) (bool, error) {
+	_, err := c.cs.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err == nil {
+		return false, nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return false, err
+	}
+	_, err = c.cs.CoreV1().Secrets(namespace).Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Type:       corev1.SecretTypeOpaque,
+		Data:       data,
+	}, metav1.CreateOptions{})
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
