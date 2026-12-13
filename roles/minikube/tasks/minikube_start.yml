@@ -16,6 +16,7 @@
         --driver={{ minikube_driver }}
         --network={{ minikube_network }}
         --cni={{ minikube_cni }}
+        --embed-certs
         --cpus={{ minikube_cpus }}
         --memory={{ minikube_memory_mb }}
         --disk-size={{ minikube_disk_size }}

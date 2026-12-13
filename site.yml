@@ -7,10 +7,14 @@
   roles:
     - role: sudo_guard
       tags: [always]
+    - role: local_ca
+      tags: [local_ca]
     - role: minikube
       tags: [minikube]
     - role: traefik
       tags: [traefik]
+    - role: cluster_dns
+      tags: [cluster_dns]
     - role: certs
       tags: [certs]
     - role: policies
@@ -23,6 +27,8 @@
       tags: [argocd]
     - role: identity
       tags: [identity]
+    - role: harbor
+      tags: [harbor]
     - role: operator
       tags: [operator]
     - role: gitops

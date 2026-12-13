@@ -31,6 +31,8 @@
         - --entryPoints.web.http.redirections.entryPoint.to=websecure
         - --entryPoints.web.http.redirections.entryPoint.scheme=https
         - --entryPoints.web.http.redirections.entryPoint.permanent=true
+        # Envoi de grosses couches d'images vers Harbor : pas de coupure à 60 s (valeur par défaut)
+        - --entryPoints.websecure.transport.respondingTimeouts.readTimeout=600s
       service:
         spec:
           type: ClusterIP

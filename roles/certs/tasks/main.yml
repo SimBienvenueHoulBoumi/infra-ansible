@@ -18,36 +18,37 @@
       crds:
         enabled: true
 
-- name: Créer l'autorité de certification locale (bootstrap auto-signé)
+- name: Retirer l'ancienne CA générée dans le cluster (elle écraserait le secret fourni par Ansible)
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
-    definition:
-      apiVersion: cert-manager.io/v1
-      kind: ClusterIssuer
-      metadata:
-        name: selfsigned-bootstrap
-      spec:
-        selfSigned: {}
+    state: absent
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    namespace: "{{ item.ns }}"
+    name: "{{ item.name }}"
+  loop:
+    - { api: cert-manager.io/v1, kind: Certificate, ns: "{{ certs_namespace }}", name: local-root-ca }
+    - { api: cert-manager.io/v1, kind: ClusterIssuer, ns: "", name: selfsigned-bootstrap }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
 
-- name: Créer le certificat de la CA locale
+- name: Donner à cert-manager la CA locale créée par Ansible (objet remplacé, aucune clé héritée)
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
+    force: true
     definition:
-      apiVersion: cert-manager.io/v1
-      kind: Certificate
+      apiVersion: v1
+      kind: Secret
+      type: kubernetes.io/tls
       metadata:
-        name: local-root-ca
+        name: "{{ certs_ca_secret }}"
         namespace: "{{ certs_namespace }}"
-      spec:
-        isCA: true
-        commonName: devzone local CA
-        secretName: "{{ certs_ca_secret }}"
-        privateKey:
-          algorithm: ECDSA
-          size: 256
-        issuerRef:
-          name: selfsigned-bootstrap
-          kind: ClusterIssuer
+      stringData:
+        tls.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
+        tls.key: "{{ lookup('ansible.builtin.file', certs_ca_key) }}"
+        # ca.crt explicite : une ancienne valeur laissée ici casserait la chaîne de confiance
+        ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
+  no_log: true
 
 - name: Créer l'émetteur basé sur la CA locale
   kubernetes.core.k8s:
@@ -61,8 +62,40 @@
         ca:
           secretName: "{{ certs_ca_secret }}"
 
+- name: Lire le certificat wildcard émis
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: traefik
+    name: "{{ certs_wildcard_secret }}"
+  register: certs_wildcard
+  no_log: true
+
+- name: Réémettre le certificat wildcard s'il est signé par une autre CA (rotation de la CA)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: "{{ item.api }}"
+    kind: "{{ item.kind }}"
+    namespace: traefik
+    name: "{{ item.name }}"
+  loop:
+    - { api: cert-manager.io/v1, kind: Certificate, name: wildcard-devzone }
+    - { api: v1, kind: Secret, name: "{{ certs_wildcard_secret }}" }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.name }}"
+  # Secret absent (émission en échec, en attente d'une heure) ou signé par une autre CA : on repart à neuf.
+  when: >-
+    certs_wildcard.resources | length == 0
+    or (certs_wildcard.resources[0].data['ca.crt'] | b64decode | trim) != (lookup('ansible.builtin.file', certs_ca_file) | trim)
+
 - name: Créer le certificat wildcard pour les noms locaux
   kubernetes.core.k8s:
+    wait: true
+    wait_condition:
+      type: Ready
+      status: "True"
+    wait_timeout: 180
     context: "{{ minikube_profile }}"
     definition:
       apiVersion: cert-manager.io/v1

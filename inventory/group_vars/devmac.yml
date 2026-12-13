@@ -113,6 +113,7 @@ traefik_hosts:
   - "{{ traefik_dashboard_host }}"
   - "{{ argocd_host }}"
   - "{{ identity_host }}"
+  - "{{ harbor_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -124,7 +125,13 @@ certs_wildcard_secret: wildcard-devzone-tls
 certs_domains:
   - "*.{{ devzone_domain }}"
   - "{{ devzone_domain }}"
-certs_ca_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/local-ca.pem"
+# CA locale créée par Ansible sur le Mac (rôle local_ca), persistante d'une reconstruction à l'autre
+certs_ca_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/ca"
+certs_ca_file: "{{ certs_ca_dir }}/ca.crt"
+certs_ca_key: "{{ certs_ca_dir }}/ca.key"
+certs_ca_common_name: devzone local CA
+# minikube installe dans la VM, à chaque démarrage, les certificats de ce dossier
+minikube_certs_dir: "{{ ansible_facts['env']['HOME'] }}/.minikube/certs"
 
 # Politiques du cluster (Kyverno) : seuls les Service ClusterIP sont admis, l'exposition passe par Traefik
 policies_chart_repo_name: devzone-kyverno
@@ -162,3 +169,19 @@ operator_image_name: devzone-org-operator
 operator_namespace: devzone-system
 operator_zitadel_user: devzone-org-operator
 operator_token_secret: devzone-org-operator-zitadel
+
+# Résolution interne : *.devzone.localhost → service Traefik, pour les pods (CoreDNS) et pour la VM
+# (DaemonSet qui tient /etc/hosts à jour : le moteur de conteneurs tire alors les images de Harbor).
+cluster_dns_traefik_service: traefik.traefik.svc.cluster.local
+cluster_dns_node_image: busybox:1.37.0
+
+# Harbor : registre d'images et de charts, OIDC Zitadel, analyse de vulnérabilités (Trivy)
+harbor_namespace: harbor
+harbor_host: "harbor.{{ devzone_domain }}"
+harbor_chart_repo_name: devzone-harbor
+harbor_chart_repo_url: https://helm.goharbor.io
+harbor_chart_version: "1.20.0"
+harbor_registry_storage: 20Gi
+harbor_db_storage: 5Gi
+# Projet Zitadel commun aux applications de la plateforme (clients OIDC)
+identity_project: devzone

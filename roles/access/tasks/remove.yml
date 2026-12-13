@@ -20,23 +20,18 @@
     state: absent
   become: true
 
-- name: Vérifier si la CA locale est dans le Trousseau système
-  ansible.builtin.command: security find-certificate -c "devzone local CA" /Library/Keychains/System.keychain
-  register: access_remove_trust
+- name: Lister les CA devzone du Trousseau système
+  ansible.builtin.command: security find-certificate -a -Z -c "{{ certs_ca_common_name }}" /Library/Keychains/System.keychain
+  register: access_remove_keychain
   changed_when: false
   failed_when: false
   check_mode: false
 
-- name: Retirer la CA locale du Trousseau système
-  ansible.builtin.command: security delete-certificate -c "devzone local CA" /Library/Keychains/System.keychain
+- name: Retirer toutes les CA devzone du Trousseau système (la CA reste dans ~/.devzone/ca)
+  ansible.builtin.command: security delete-certificate -Z {{ item }} /Library/Keychains/System.keychain
+  loop: "{{ access_remove_keychain.stdout | regex_findall('SHA-1 hash: ([0-9A-F]+)') }}"
   become: true
-  when: access_remove_trust.rc == 0
   changed_when: true
-
-- name: Supprimer la copie de la CA sur le Mac
-  ansible.builtin.file:
-    path: "{{ certs_ca_file }}"
-    state: absent
 
 - name: Supprimer le journal du port-forward
   ansible.builtin.file:

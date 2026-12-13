@@ -15,19 +15,23 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | Rôle | Résultat |
 |---|---|
 | `sudo_guard` | compte admin exigé, mot de passe vérifié, aucune règle `NOPASSWD` |
+| `local_ca` | CA locale créée sur le Mac (`~/.devzone/ca`, persistante), installée dans la VM par minikube |
 | `minikube` | VM qemu (réseau `builtin`, 16 Go, 100 Go), CNI **Calico** (les `NetworkPolicy` s'appliquent), metrics-server, outils Homebrew |
 | `traefik` | ingress unique, HTTP redirigé vers HTTPS, journal d'accès, dashboard |
-| `certs` | cert-manager, CA locale, certificat `*.devzone.localhost` |
+| `cluster_dns` | `*.devzone.localhost` résolu vers Traefik dans les pods (CoreDNS) et dans la VM (DaemonSet `/etc/hosts`) |
+| `certs` | cert-manager signe avec la CA locale, certificat `*.devzone.localhost` (réémis si la CA change) |
 | `policies` | Kyverno : `Service` `NodePort` / `LoadBalancer` refusés |
 | `portal` | portail Homepage, découverte automatique des routes |
 | `access` | port-forward Traefik sur `127.0.0.1:80/443`, `/etc/hosts`, CA dans le Trousseau |
 | `argocd` | Argo CD exposé par Traefik |
 | `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
+| `harbor` | registre d'images et de charts (CloudNativePG, Trivy), connexion par Zitadel (OIDC) |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
 | `gitops` | clé de déploiement créée et enregistrée sur GitHub si besoin, racine GitOps |
 
 Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
-`https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`.
+`https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`,
+`https://harbor.devzone.localhost` (connexion par Zitadel).
 
 ## Structure
 
@@ -192,6 +196,18 @@ Installé par le rôle `identity` de `site.yml` (`--tags identity` pour le relan
 Phases suivantes (non codées) : une organisation = namespaces dédiés (étiquette `org`), `AppProject`
 Argo CD, droits liés aux groupes OIDC, `NetworkPolicy` entre organisations, `ResourceQuota`, connexion
 Argo CD par Zitadel, protection du portail.
+
+## Registre Harbor utilisable par le cluster
+
+- Les pods tirent directement leurs images de Harbor : `image: harbor.devzone.localhost/<projet>/<image>:<tag>`.
+- Trois briques le rendent possible, toutes posées par `site.yml` :
+  1. la CA locale est installée dans la VM par minikube au démarrage (`~/.minikube/certs`) ;
+  2. le DaemonSet `devzone-node-hosts` fait pointer `harbor.devzone.localhost` vers Traefik dans la VM ;
+  3. Traefik accepte les envois longs (délai de lecture porté à 600 s pour les grosses couches).
+- Harbor fait confiance à la CA locale (`caBundleSecretName`) et joint Zitadel par la réécriture CoreDNS.
+- Connexion : bouton « Zitadel » de la page de connexion (comptes créés à la première connexion).
+  Admin local de secours : `admin`, mot de passe dans `~/.devzone/harbor-admin-password`.
+- La CA de la VM n'est installée qu'au démarrage de minikube : après un changement de CA, `rebuild.yml`.
 
 ## TLS local (HTTPS partout)
 
