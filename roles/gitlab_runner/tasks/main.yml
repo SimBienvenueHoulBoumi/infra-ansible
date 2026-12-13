@@ -4,8 +4,8 @@
 
 - name: Ajouter le dépôt Helm GitLab
   kubernetes.core.helm_repository:
-    name: gitlab
-    repo_url: https://charts.gitlab.io
+    name: "{{ gitlab_runner_chart_repo_name }}"
+    repo_url: "{{ gitlab_runner_chart_repo_url }}"
 
 - name: Créer le namespace du runner et celui des jobs
   kubernetes.core.k8s:
@@ -44,7 +44,7 @@
 - name: Installer le runner GitLab (chart épinglé)
   kubernetes.core.helm:
     name: gitlab-runner
-    chart_ref: gitlab/gitlab-runner
+    chart_ref: "{{ gitlab_runner_chart_repo_name }}/gitlab-runner"
     chart_version: "{{ gitlab_runner_chart_version }}"
     release_namespace: "{{ gitlab_runner_namespace }}"
     context: "{{ argocd_kube_context }}"

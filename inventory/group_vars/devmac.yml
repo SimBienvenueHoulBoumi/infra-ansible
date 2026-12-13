@@ -47,13 +47,15 @@ minikube_kubelet_extra:
 argocd_kube_context: "{{ minikube_profile }}"
 argocd_namespace: argocd
 argocd_release_name: argocd
-argocd_chart_repo_name: argo
+argocd_chart_repo_name: devzone-argo
 argocd_chart_repo_url: https://argoproj.github.io/argo-helm
 argocd_chart_version: "10.20.9"
 
 # GitLab Runner (rôle gitlab-runner, non branché tant que GitLab n'existe pas)
 # gitlab_runner_gitlab_url: "<URL de GitLab à renseigner>"
 gitlab_runner_chart_version: "0.95.2"
+gitlab_runner_chart_repo_name: devzone-gitlab
+gitlab_runner_chart_repo_url: https://charts.gitlab.io
 gitlab_runner_namespace: gitlab-runner
 gitlab_runner_jobs_namespace: gitlab-jobs
 gitlab_runner_token_secret: gitlab-runner-token
@@ -78,8 +80,10 @@ gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
 gitops_repo_revision: main
 gitops_root_path: apps
 
+# Dépôts Helm préfixés devzone- : évite les conflits avec les dépôts Helm déjà présents sur le poste.
+
 # Traefik : ingress controller unique du cluster (remplace l'addon nginx de minikube)
-traefik_chart_repo_name: traefik
+traefik_chart_repo_name: devzone-traefik
 traefik_chart_repo_url: https://traefik.github.io/charts
 traefik_chart_version: "43.2.0"
 traefik_release_name: traefik
@@ -94,7 +98,7 @@ traefik_hosts:
   - "{{ traefik_dashboard_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
-certs_chart_repo_name: jetstack
+certs_chart_repo_name: devzone-jetstack
 certs_chart_repo_url: https://charts.jetstack.io
 certs_chart_version: "v1.21.3"
 certs_namespace: cert-manager
