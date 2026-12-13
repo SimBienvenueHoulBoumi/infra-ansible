@@ -41,21 +41,8 @@ type Route struct {
 // Config est la configuration complète.
 type Config struct {
 	KubeContext string `json:"kubeContext"`
-	Cluster     struct {
-		Minikube string `json:"minikube"`
-		Profile  string `json:"profile"`
-	} `json:"cluster"`
-	// Reaper : durées au format Go (« 20m »), lues par time.ParseDuration.
-	Reaper struct {
-		MaxStartAge string `json:"maxStartAge"`
-		TunnelGrace string `json:"tunnelGrace"`
-	} `json:"reaper"`
-	CAFile   string `json:"caFile"`
-	StateDir string `json:"stateDir"`
-	Health   struct {
-		URLs []string `json:"urls"`
-	} `json:"health"`
-	Backup struct {
+	CAFile      string `json:"caFile"`
+	Backup      struct {
 		Dir       string     `json:"dir"`
 		Keep      int        `json:"keep"`
 		Databases []Database `json:"databases"`

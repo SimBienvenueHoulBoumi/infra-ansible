@@ -1,15 +1,6 @@
 # Géré par Ansible (rôle devzonectl) depuis l'inventaire : ne pas éditer à la main.
 kubeContext: {{ minikube_profile }}
-cluster:
-  minikube: {{ minikube_bin }}
-  profile: {{ minikube_profile }}
-reaper:
-  maxStartAge: {{ reaper_max_start_age }}
-  tunnelGrace: {{ reaper_tunnel_grace }}
 caFile: {{ certs_ca_file }}
-stateDir: {{ autonomy_log_dir }}/health
-health:
-  urls: {{ healthcheck_urls | to_json }}
 backup:
   dir: {{ backups_dir }}
   keep: {{ backups_keep }}

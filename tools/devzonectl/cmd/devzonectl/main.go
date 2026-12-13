@@ -14,21 +14,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
-	"os/user"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/backup"
-	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/cluster"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/config"
-	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/health"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/httpx"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/notify"
-	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/reaper"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/verify"
 )
 
@@ -45,23 +39,13 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : cluster-up | reap | health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
+		return errors.New("commande attendue : backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		return err
 	}
 	switch args[0] {
-	case "cluster-up":
-		return runClusterUp(ctx, cfg)
-	case "reap":
-		return runReap(ctx, cfg)
-	case "health":
-		// Sonde de processus à chaque passage de la surveillance ; son échec n'empêche pas les contrôles HTTP.
-		if err := runReap(ctx, cfg); err != nil {
-			fmt.Fprintln(os.Stderr, "sonde de processus :", err)
-		}
-		return runHealth(ctx, cfg)
 	case "backup":
 		return runBackup(ctx, cfg)
 	case "restore":
@@ -77,82 +61,6 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 	default:
 		return fmt.Errorf("commande inconnue : %s", args[0])
 	}
-}
-
-// runClusterUp démarre le cluster seulement s'il est arrêté (appelé par le démarrage automatique).
-func runClusterUp(ctx context.Context, cfg *config.Config) error {
-	c := cfg.Cluster
-	status := func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		return exec.CommandContext(ctx, name, args...).Output()
-	}
-	start := func(ctx context.Context) error {
-		cmd := exec.CommandContext(ctx, c.Minikube, "start", "-p", c.Profile)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
-	}
-	started, err := cluster.Up(ctx, c.Minikube, c.Profile, status, start)
-	if err != nil {
-		return err
-	}
-	fmt.Printf("%s cluster %s : %s\n", time.Now().Format("2006-01-02 15:04:05"), c.Profile,
-		map[bool]string{true: "démarré", false: "déjà en marche, rien à faire"}[started])
-	return nil
-}
-
-// runReap arrête les processus devzone morts ou bloqués et signale les zombies.
-func runReap(ctx context.Context, cfg *config.Config) error {
-	maxStart, err := time.ParseDuration(cfg.Reaper.MaxStartAge)
-	if err != nil {
-		return fmt.Errorf("reaper.maxStartAge : %w", err)
-	}
-	grace, err := time.ParseDuration(cfg.Reaper.TunnelGrace)
-	if err != nil {
-		return fmt.Errorf("reaper.tunnelGrace : %w", err)
-	}
-	me, err := user.Current()
-	if err != nil {
-		return err
-	}
-	procs, err := reaper.Processes(ctx)
-	if err != nil {
-		return err
-	}
-	ports, err := reaper.ListeningPorts(ctx, me.Username)
-	if err != nil {
-		return err
-	}
-	rep := reaper.Analyze(procs, reaper.Rules{User: me.Username, Profile: cfg.Cluster.Profile, MaxStartAge: maxStart,
-		TunnelGrace: grace, APIPort: reaper.APIPort(cfg.KubeContext), ListeningPort: ports})
-	now := time.Now().Format("2006-01-02 15:04:05")
-	var stopped []string
-	for _, a := range rep.Kill {
-		if err := reaper.Stop(a.PID, 5*time.Second); err != nil {
-			fmt.Printf("%s ÉCHEC arrêt %d (%s) : %v\n", now, a.PID, a.Reason, err)
-			continue
-		}
-		fmt.Printf("%s arrêté %d : %s\n", now, a.PID, a.Reason)
-		stopped = append(stopped, strconv.Itoa(a.PID))
-	}
-	for _, z := range rep.Zombies {
-		fmt.Printf("%s zombie %d (parent %d) : %s\n", now, z.PID, z.PPID, z.Command)
-	}
-	if len(stopped) > 0 || len(rep.Zombies) > 0 {
-		_ = notify.MacOS("devzone", fmt.Sprintf("Sonde : %d processus arrêté(s), %d zombie(s)", len(stopped), len(rep.Zombies)))
-	}
-	return nil
-}
-
-func runHealth(ctx context.Context, cfg *config.Config) error {
-	client, err := httpx.NewClient(cfg.CAFile, nil)
-	if err != nil {
-		return err
-	}
-	c := &health.Checker{Client: client, StateDir: cfg.StateDir, Notify: notify.MacOS}
-	results, err := c.Run(ctx, cfg.Health.URLs)
-	for _, r := range results {
-		fmt.Printf("%s %s %d %s\n", time.Now().Format("2006-01-02 15:04:05"), map[bool]string{true: "ok", false: "ko"}[r.OK], r.Code, r.URL)
-	}
-	return err
 }
 
 func runner(cfg *config.Config) (*backup.Runner, error) {

@@ -1,0 +1,16 @@
+# Géré par Ansible (rôle probes) depuis l'inventaire : ne pas éditer à la main.
+# Une section par sonde ; une sonde absente n'est pas lancée par « run all ».
+probes:
+  cluster:
+    minikube: {{ minikube_bin }}
+    profile: {{ minikube_profile }}
+  reaper:
+    profile: {{ minikube_profile }}
+    kubeconfig: {{ probes_kubeconfig }}
+    kubeContext: {{ minikube_profile }}
+    maxStartAge: {{ reaper_max_start_age }}
+    tunnelGrace: {{ reaper_tunnel_grace }}
+  http:
+    caFile: {{ certs_ca_file }}
+    stateDir: {{ autonomy_log_dir }}/health
+    urls: {{ healthcheck_urls | to_json }}
