@@ -17,6 +17,10 @@ backup:
 {% endfor %}
 verify:
   routes: {{ verify_routes | to_json }}
+  nexus:
+    url: https://{{ nexus_host }}
+    userEnv: DEVZONE_NEXUS_CI_USER
+    passwordEnv: DEVZONE_NEXUS_CI_PASSWORD
   sso:
     zitadelURL: https://{{ identity_host }}
     startURL: https://{{ portal_host }}/

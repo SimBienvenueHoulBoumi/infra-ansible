@@ -38,3 +38,9 @@
     launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist
   when: healthcheck_loaded.rc == 0 and healthcheck_plist.changed
   changed_when: true
+
+- name: Retirer les fichiers de l'ancienne surveillance en shell (remplacée par devzonectl)
+  ansible.builtin.file:
+    path: "{{ autonomy_bin_dir }}/{{ item }}"
+    state: absent
+  loop: [devzone-health.sh, devzone-health.urls]

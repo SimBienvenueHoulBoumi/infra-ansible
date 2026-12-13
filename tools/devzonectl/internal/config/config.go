@@ -51,7 +51,13 @@ type Config struct {
 	} `json:"backup"`
 	Verify struct {
 		Routes []Route `json:"routes"`
-		SSO    struct {
+		Nexus  struct {
+			URL string `json:"url"`
+			// Variables d'environnement portant les identifiants du compte CI (fournis par Ansible depuis le coffre).
+			UserEnv     string `json:"userEnv"`
+			PasswordEnv string `json:"passwordEnv"`
+		} `json:"nexus"`
+		SSO struct {
 			ZitadelURL    string   `json:"zitadelURL"`
 			StartURL      string   `json:"startURL"`
 			UserinfoURL   string   `json:"userinfoURL"`

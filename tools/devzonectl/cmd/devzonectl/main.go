@@ -4,7 +4,7 @@
 //	devzonectl -config … backup                     # toutes les bases et tous les volumes
 //	devzonectl -config … restore db <nom>           # seulement si la base est vide
 //	devzonectl -config … restore files <nom>        # seulement si le dossier est vide
-//	devzonectl -config … verify routes|sso|backups|all
+//	devzonectl -config … verify routes|sso|backups|nexus|all
 package main
 
 import (
@@ -40,7 +40,7 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : health | backup | restore db|files <nom> | verify routes|sso|backups|all")
+		return errors.New("commande attendue : health | backup | restore db|files <nom> | verify routes|sso|backups|nexus|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -58,7 +58,7 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 		return runRestore(ctx, cfg, args[1], args[2])
 	case "verify":
 		if len(args) != 2 {
-			return errors.New("usage : verify routes|sso|backups|all")
+			return errors.New("usage : verify routes|sso|backups|nexus|all")
 		}
 		return runVerify(ctx, cfg, args[1])
 	default:
@@ -180,6 +180,23 @@ func runVerify(ctx context.Context, cfg *config.Config, what string) error {
 		failures = append(failures, f...)
 		fmt.Printf("routes : %d vérifiées, %d écart(s)\n", len(cfg.Verify.Routes), len(f))
 	}
+	if what == "nexus" || what == "all" {
+		nx := cfg.Verify.Nexus
+		user, pw := os.Getenv(nx.UserEnv), os.Getenv(nx.PasswordEnv)
+		if user == "" || pw == "" {
+			return fmt.Errorf("identifiants du compte CI absents (%s, %s) : lancer via verify.yml", nx.UserEnv, nx.PasswordEnv)
+		}
+		client, err := httpx.NewClient(cfg.CAFile, nil)
+		if err != nil {
+			return err
+		}
+		f, err := (&verify.Nexus{Client: client, URL: nx.URL, User: user, Password: pw}).Run(ctx)
+		if err != nil {
+			return err
+		}
+		failures = append(failures, f...)
+		fmt.Printf("nexus : %d écart(s)\n", len(f))
+	}
 	if what == "sso" || what == "all" {
 		f, err := verifySSO(ctx, cfg)
 		if err != nil {
@@ -188,7 +205,7 @@ func runVerify(ctx context.Context, cfg *config.Config, what string) error {
 		failures = append(failures, f...)
 		fmt.Printf("sso : %d écart(s)\n", len(f))
 	}
-	if what != "routes" && what != "sso" && what != "backups" && what != "all" {
+	if what != "routes" && what != "sso" && what != "backups" && what != "nexus" && what != "all" {
 		return fmt.Errorf("vérification inconnue : %s", what)
 	}
 	for _, f := range failures {

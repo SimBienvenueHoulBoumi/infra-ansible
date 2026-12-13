@@ -223,8 +223,8 @@ nexus_repositories:
   - { name: docker-group, format: docker, kind: group, members: [docker-hosted, docker-proxy] }
 # Contrat de licence de Nexus Community Edition (https://links.sonatype.com/products/nxrm/ce-eula).
 # Sans acceptation, Nexus bloque une partie de ses fonctions (dont le registre Docker). L'accepter engage
-# juridiquement : c'est une décision de l'utilisateur, à passer à true en connaissance de cause.
-nexus_accept_eula: false
+# juridiquement : décision de l'utilisateur (acceptée le 2026-12-13).
+nexus_accept_eula: true
 # Realms actifs, dans l'ordre : comptes Nexus, jetons Docker (docker login) et npm (npm login)
 nexus_realms: [NexusAuthenticatingRealm, DockerToken, NpmToken]
 # Dépôts créés d'office par Nexus, en doublon avec la convention <format>-proxy/-hosted/-group : retirés

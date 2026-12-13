@@ -225,6 +225,12 @@ Argo CD par Zitadel, protection du portail.
   et n'apparaît pas dans les arguments du processus.
 - Clé propre de chiffrement des secrets stockés par Nexus (`devzone-1`, générée dans `~/.devzone`), au lieu de la
   clé par défaut commune à toutes les installations.
+- Contrat de licence de l'édition Community accepté par décision explicite (`nexus_accept_eula: true`) : sans lui,
+  Nexus bloque le registre Docker et l'accès aux dépôts (403).
+- Registre Docker par routage par chemin : `nexus.devzone.localhost/docker-hosted/<image>` (publication, écriture
+  unique), `docker-proxy` (cache de Docker Hub), `docker-group` (les deux). `/v2` est exposé sans SSO.
+- Proxys Go (`go-proxy`) et Composer pour PHP (`composer-proxy`).
+- Compte de service `gitlab-ci` (identifiants dans le coffre) : lit et publie, ne supprime jamais.
 - Configuration par l'API REST, idempotente : accès anonyme interdit ; pour Maven, npm et PyPI, `<format>-proxy`
   (registre public), `<format>-hosted` (écriture unique : une version publiée n'est jamais écrasée) et
   `<format>-group` (les deux réunis, l'adresse à donner aux outils de build). Les dépôts créés d'office par Nexus,
@@ -258,7 +264,7 @@ Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`
 ansible-playbook verify.yml
 ```
 
-Rejoue en code : relecture des sauvegardes dans le cluster (`pg_restore --list`, `tar -t`), code attendu de chaque
+Rejoue en code : compte CI Nexus (lecture, publication, image Docker, suppression refusée), relecture des sauvegardes dans le cluster (`pg_restore --list`, `tar -t`), code attendu de chaque
 route sans session (302 SSO, 200 public, 401 authentification de l'outil), et SSO de bout en bout (une connexion
 `admin` ouvre portail, Traefik et Nexus ; un compte de test sans rôle reçoit 403, puis il est supprimé).
 
