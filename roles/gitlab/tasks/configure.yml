@@ -38,3 +38,154 @@
   when: gitlab_settings.json.signup_enabled
   changed_when: true
   no_log: true
+
+# --- Intégration GitLab ↔ Nexus : variables CI/CD de l'instance -------------------------------------------------
+
+- name: Lire les variables CI/CD de l'instance
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/admin/ci/variables?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_ci_vars
+  no_log: true
+
+- name: Créer ou mettre à jour les variables CI/CD (identifiants Nexus masqués)
+  vars:
+    gitlab_current: "{{ gitlab_ci_vars.json | selectattr('key', 'equalto', item.key) | list }}"
+  ansible.builtin.uri:
+    url: >-
+      https://{{ gitlab_host }}/api/v4/admin/ci/variables{{ ('/' ~ item.key) if gitlab_current | length > 0 else '' }}
+    method: "{{ 'PUT' if gitlab_current | length > 0 else 'POST' }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      key: "{{ item.key }}"
+      value: "{{ item.value }}"
+      masked: "{{ item.masked if item.masked is defined else false }}"
+      raw: true
+    status_code: [200, 201]
+  loop: "{{ gitlab_ci_variables }}"
+  loop_control:
+    label: "{{ item.key }}"
+  when: >-
+    gitlab_current | length == 0 or gitlab_current[0].value != item.value
+    or gitlab_current[0].masked != (item.masked if item.masked is defined else false)
+  changed_when: true
+  no_log: true
+
+# --- Intégration GitLab ↔ Argo CD : groupe de déploiement, jeton de lecture, webhook -------------------------------
+
+- name: Autoriser les webhooks système vers le réseau local (Argo CD est dans le cluster)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/application/settings"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { allow_local_requests_from_system_hooks: true }
+  when: not gitlab_settings.json.allow_local_requests_from_system_hooks
+  changed_when: true
+  no_log: true
+
+- name: Chercher le groupe de déploiement
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups?search={{ gitlab_deploy_group }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_group_search
+  no_log: true
+
+- name: Créer le groupe de déploiement (dépôts lus par Argo CD)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { name: "{{ gitlab_deploy_group }}", path: "{{ gitlab_deploy_group }}", visibility: private }
+    status_code: [201]
+  register: gitlab_group_created
+  when: gitlab_group_search.json | selectattr('path', 'equalto', gitlab_deploy_group) | list | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du groupe
+  ansible.builtin.set_fact:
+    gitlab_group_id: >-
+      {{ gitlab_group_created.json.id if gitlab_group_created.json is defined
+         else (gitlab_group_search.json | selectattr('path', 'equalto', gitlab_deploy_group) | first).id }}
+
+- name: Vérifier si Argo CD a déjà ses identifiants pour le groupe
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ argocd_namespace }}"
+    name: gitlab-deployments-creds
+  register: gitlab_argocd_creds
+  no_log: true
+
+- name: Créer un jeton de groupe en lecture seule pour Argo CD (une seule fois)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_group_id }}/access_tokens"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: argocd
+      scopes: [read_repository]
+      access_level: 20
+      expires_at: "{{ '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 364 * 86400) }}"
+    status_code: [201]
+  register: gitlab_group_token
+  when: gitlab_argocd_creds.resources | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Déclarer le modèle d'identifiants Argo CD pour tout le groupe (chaque dépôt du groupe est lisible)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: gitlab-deployments-creds
+        namespace: "{{ argocd_namespace }}"
+        labels:
+          argocd.argoproj.io/secret-type: repo-creds
+      stringData:
+        type: git
+        url: "https://{{ gitlab_host }}/{{ gitlab_deploy_group }}"
+        username: argocd
+        password: "{{ gitlab_group_token.json.token }}"
+  when: gitlab_argocd_creds.resources | length == 0
+  no_log: true
+
+- name: Lister les webhooks système de GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/hooks"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_hooks
+  no_log: true
+
+- name: Déclarer le webhook GitLab vers Argo CD (synchronisation immédiate à chaque push)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/hooks"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      url: "https://{{ argocd_host }}/api/webhook"
+      token: "{{ argocd_gitlab_webhook_secret }}"
+      push_events: true
+      tag_push_events: true
+      merge_requests_events: false
+      enable_ssl_verification: true
+    status_code: [201]
+  when: gitlab_hooks.json | selectattr('url', 'equalto', 'https://' ~ argocd_host ~ '/api/webhook') | list | length == 0
+  changed_when: true
+  no_log: true

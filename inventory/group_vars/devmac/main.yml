@@ -366,3 +366,20 @@ gitlab_api_token: "{{ vault_gitlab_api_token }}"
 certs_ca_key_pem: "{{ vault_ca_key }}"
 gitops_deploy_key: "{{ vault_gitops_deploy_key }}"
 gitops_deploy_key_pub: "{{ vault_gitops_deploy_key_pub }}"
+argocd_gitlab_webhook_secret: "{{ vault_argocd_gitlab_webhook_secret }}"
+
+# Intégration GitLab ↔ Argo CD : les dépôts du groupe GitLab « deployments » sont lus par Argo CD avec un jeton de
+# groupe en lecture seule (modèle d'identifiants), et un webhook déclenche la synchronisation à chaque push.
+gitlab_deploy_group: deployments
+# Intégration GitLab ↔ Nexus : variables CI/CD de l'instance (identifiants du compte CI masqués).
+gitlab_ci_variables:
+  - { key: NEXUS_URL, value: "https://{{ nexus_host }}" }
+  - { key: NEXUS_DOCKER_REGISTRY, value: "{{ nexus_host }}" }
+  - { key: NEXUS_MAVEN_URL, value: "https://{{ nexus_host }}/repository/maven-group/" }
+  - { key: NEXUS_MAVEN_DEPLOY_URL, value: "https://{{ nexus_host }}/repository/maven-hosted/" }
+  - { key: NEXUS_NPM_REGISTRY, value: "https://{{ nexus_host }}/repository/npm-group/" }
+  - { key: NEXUS_PYPI_INDEX, value: "https://{{ nexus_host }}/repository/pypi-group/simple" }
+  - { key: NEXUS_GOPROXY, value: "https://{{ nexus_host }}/repository/go-proxy/" }
+  - { key: NEXUS_COMPOSER_URL, value: "https://{{ nexus_host }}/repository/composer-proxy/" }
+  - { key: NEXUS_USER, value: "{{ nexus_ci_user }}", masked: true }
+  - { key: NEXUS_PASSWORD, value: "{{ nexus_ci_password }}", masked: true }

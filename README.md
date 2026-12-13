@@ -279,6 +279,13 @@ Rôle `gitlab`, à brancher après la reconstruction en 24 Go (la VM de 16 Go es
 - connexion par Zitadel (OIDC) dans un projet Zitadel dédié avec vérification de rôle : sans le rôle `gitlab-user`,
   Zitadel refuse la connexion ; inscriptions libres fermées ;
 - registre GitLab, agent Kubernetes et supervision interne désactivés (Harbor fait le registre ; économie de mémoire).
+- **GitLab ↔ Nexus** : variables CI/CD de l'instance (`NEXUS_URL`, `NEXUS_MAVEN_URL`, `NEXUS_NPM_REGISTRY`,
+  `NEXUS_PYPI_INDEX`, `NEXUS_GOPROXY`, `NEXUS_COMPOSER_URL`, `NEXUS_DOCKER_REGISTRY`…) et identifiants du compte
+  `gitlab-ci` **masqués** (`NEXUS_USER`, `NEXUS_PASSWORD`) : tout pipeline les reçoit sans configuration.
+- **GitLab ↔ Argo CD** : groupe GitLab `deployments` ; un jeton de groupe en lecture seule est déclaré comme modèle
+  d'identifiants Argo CD (tout dépôt du groupe est lisible sans le déclarer) ; un webhook système GitLab appelle
+  Argo CD à chaque push (synchronisation immédiate). Argo CD fait confiance à la CA locale pour GitLab.
+- Ces intégrations sont écrites mais **non testées** tant que GitLab n'est pas déployé (après la reconstruction).
 
 ## Identifiants et secrets (Ansible Vault)
 
