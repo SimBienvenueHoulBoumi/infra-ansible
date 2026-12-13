@@ -41,6 +41,12 @@
   register: access_ca
   check_mode: false
 
+- name: Créer le dossier de la CA locale sur le Mac
+  ansible.builtin.file:
+    path: "{{ certs_ca_file | dirname }}"
+    state: directory
+    mode: "0700"
+
 - name: Écrire la CA locale sur le Mac
   ansible.builtin.copy:
     content: "{{ access_ca.resources[0].data['tls.crt'] | b64decode }}"
