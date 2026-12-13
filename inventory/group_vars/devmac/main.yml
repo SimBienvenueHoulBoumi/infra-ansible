@@ -415,11 +415,17 @@ reaper_tunnel_grace: 5m
 # Sondes (dépôt séparé devzone-probes, une sonde par paquet) : version épinglée par un tag, compilée et
 # configurée par le rôle probes. Mettre à jour = publier un tag dans devzone-probes puis changer probes_version.
 probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
-probes_version: v0.1.0
+probes_version: v0.2.0
 probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
-probes_periodic: [reaper, http]
+probes_periodic: [reaper, http, load]
+# Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
+# load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
+load_cpu_percent: 85
+load_memory_percent: 85
+load_max_pending_jobs: 2
+load_sustained: 3
