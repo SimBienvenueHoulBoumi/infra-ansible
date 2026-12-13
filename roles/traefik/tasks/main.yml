@@ -43,6 +43,8 @@
           entryPoints: ["websecure"]
           matchRule: "Host(`{{ traefik_dashboard_host }}`)"
           middlewares:
+            # Connexion Zitadel obligatoire et rôle « traefik-admin » exigé (rôle sso)
+            - name: sso-traefik-admin
             - name: dashboard-root
           annotations:
             gethomepage.dev/enabled: "true"

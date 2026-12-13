@@ -1,0 +1,140 @@
+---
+# SSO : une seule connexion Zitadel, accès aux services selon les rôles.
+# 1. Zitadel (API) : rôles du projet, rôles de l'admin, action qui ajoute « groups » au jeton, client OIDC.
+# 2. oauth2-proxy (namespace traefik) : session partagée sur tout le domaine devzone.
+# 3. Middlewares Traefik sso-<rôle> : connexion obligatoire (redirection 302 vers Zitadel), puis rôle exigé (403).
+
+- name: Lire le jeton d'amorçage de Zitadel
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ identity_namespace }}"
+    name: iam-admin-pat
+  register: sso_bootstrap
+  no_log: true
+
+- name: Préparer l'accès à l'API Zitadel
+  ansible.builtin.set_fact:
+    sso_zitadel: "https://{{ identity_host }}"
+    sso_headers:
+      Authorization: "Bearer {{ sso_bootstrap.resources[0].data.pat | b64decode | trim }}"
+      Content-Type: application/json
+  no_log: true
+
+- name: Chercher le projet Zitadel de la plateforme
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - nameQuery: { name: "{{ identity_project }}", method: TEXT_QUERY_METHOD_EQUALS }
+  register: sso_project_search
+  no_log: true
+
+- name: Créer le projet Zitadel de la plateforme
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { name: "{{ identity_project }}", projectRoleAssertion: true }
+  register: sso_project_created
+  when: sso_project_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du projet
+  ansible.builtin.set_fact:
+    sso_project_id: >-
+      {{ sso_project_created.json.id if sso_project_search.json.result is not defined
+         else sso_project_search.json.result[0].id }}
+
+- name: Lister les rôles du projet
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/roles/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: {}
+  register: sso_roles_existing
+  no_log: true
+
+- name: Créer les rôles manquants
+  vars:
+    sso_existing_keys: "{{ (sso_roles_existing.json.result if sso_roles_existing.json.result is defined else []) | map(attribute='key') | list }}"
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/roles/_bulk"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      roles: "{{ sso_roles | rejectattr('key', 'in', sso_existing_keys) | list }}"
+  when: sso_roles | map(attribute='key') | reject('in', sso_existing_keys) | list | length > 0
+  changed_when: true
+  no_log: true
+
+- name: Chercher le compte admin de la plateforme
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/users/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - userNameQuery: { userName: "{{ sso_admin_username }}", method: TEXT_QUERY_METHOD_EQUALS }
+  register: sso_admin_search
+  no_log: true
+
+- name: Lire les rôles déjà attribués à l'admin
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/users/grants/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - userIdQuery: { userId: "{{ sso_admin_search.json.result[0].id }}" }
+        - projectIdQuery: { projectId: "{{ sso_project_id }}" }
+  register: sso_admin_grants
+  no_log: true
+
+- name: Attribuer les rôles à l'admin (création)
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/users/{{ sso_admin_search.json.result[0].id }}/grants"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { projectId: "{{ sso_project_id }}", roleKeys: "{{ sso_admin_roles }}" }
+  when: sso_admin_grants.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Attribuer les rôles à l'admin (mise à jour)
+  ansible.builtin.uri:
+    url: >-
+      {{ sso_zitadel }}/management/v1/users/{{ sso_admin_search.json.result[0].id }}/grants/{{ sso_admin_grants.json.result[0].id }}
+    method: PUT
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { roleKeys: "{{ sso_admin_roles }}" }
+  when:
+    - sso_admin_grants.json.result is defined
+    - sso_admin_grants.json.result[0].roleKeys | sort != sso_admin_roles | sort
+  changed_when: true
+  no_log: true
+
+- name: Inclure la configuration de l'action « groups » et du client OIDC
+  ansible.builtin.include_tasks: zitadel.yml
+
+- name: Inclure oauth2-proxy et les middlewares Traefik
+  ansible.builtin.include_tasks: proxy.yml

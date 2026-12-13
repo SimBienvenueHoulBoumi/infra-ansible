@@ -115,6 +115,7 @@ traefik_hosts:
   - "{{ identity_host }}"
   - "{{ harbor_host }}"
   - "{{ nexus_host }}"
+  - "{{ sso_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -228,9 +229,30 @@ healthcheck_label: dev.devzone.healthcheck
 healthcheck_interval_seconds: 300
 # Adresses surveillées (code HTTP attendu inférieur à 400, certificat vérifié avec la CA locale)
 healthcheck_urls:
+  # Portail et dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
   - "https://{{ portal_host }}/"
+  - "https://{{ sso_host }}/ping"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ argocd_host }}/"
   - "https://{{ identity_host }}/ui/console"
   - "https://{{ harbor_host }}/api/v2.0/ping"
   - "https://{{ nexus_host }}/service/rest/v1/status"
+
+# SSO : une connexion Zitadel pour tout, accès selon les rôles du projet Zitadel « devzone ».
+# oauth2-proxy vit dans le namespace de Traefik : ses middlewares n'exigent aucune référence entre namespaces.
+sso_namespace: traefik
+sso_host: "auth.{{ devzone_domain }}"
+sso_chart_repo_name: devzone-oauth2-proxy
+sso_chart_repo_url: https://oauth2-proxy.github.io/manifests
+sso_chart_version: "10.7.4"
+# Rôles du projet Zitadel. Chacun ouvre un service ; un middleware Traefik sso-<clé> l'exige.
+sso_roles:
+  - { key: portail, displayName: Portail des services }
+  - { key: traefik-admin, displayName: Dashboard Traefik }
+  - { key: nexus, displayName: Nexus }
+  - { key: argocd-lecture, displayName: Argo CD en lecture }
+  - { key: argocd-admin, displayName: Argo CD en administration }
+# Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
+sso_admin_username: "admin@{{ identity_first_org }}.{{ identity_host }}"
+# Rôles attribués au compte admin de la plateforme
+sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]

@@ -25,6 +25,7 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `access` | port-forward Traefik sur `127.0.0.1:80/443`, `/etc/hosts`, CA dans le Trousseau |
 | `argocd` | Argo CD exposé par Traefik |
 | `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
+| `sso` | connexion unique par Zitadel : oauth2-proxy, middlewares Traefik par rôle, claim `groups` |
 | `harbor` | registre d'images et de charts (CloudNativePG, Trivy), connexion par Zitadel (OIDC) |
 | `nexus` | Nexus Repository CE (CloudNativePG) : dépôts Maven, npm, PyPI configurés par API, pas d'accès anonyme |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
@@ -238,6 +239,23 @@ Argo CD par Zitadel, protection du portail.
   notification macOS signale une panne ou un retour (une seule par changement d'état).
   Journal : `~/Library/Logs/devzone/health.log`.
 - Retirés par `reset.yml` avec le reste.
+
+## Connexion unique (SSO) et droits
+
+- **Une seule connexion Zitadel** ouvre tous les services, sans redemander le mot de passe : cookie
+  oauth2-proxy partagé sur tout `devzone.localhost` (`https://auth.devzone.localhost`), et réutilisation de la
+  session Zitadel par les applications OIDC (Harbor, puis Argo CD).
+- **Accès selon les rôles** du projet Zitadel `devzone` : `portail`, `traefik-admin`, `nexus`, `argocd-lecture`,
+  `argocd-admin`. Chaque route protégée porte le middleware `traefik-sso-<rôle>@kubernetescrd` :
+  sans session → redirection vers Zitadel ; connecté sans le rôle → **403**.
+- Une action Zitadel (`groupsClaim`) ajoute au jeton la liste `groups` (`<rôle>` et `<idOrganisation>:<rôle>`).
+- Les outils (Maven, npm, pip, docker) ne passent pas par le SSO : `/repository` et `/service/rest` de Nexus,
+  et Harbor, gardent leur propre authentification (identifiant, jeton).
+- Donner un accès : attribuer le rôle à l'utilisateur dans la console Zitadel (projet `devzone`).
+- Vérifié de bout en bout : un compte avec les rôles ouvre portail, Traefik et Nexus avec une seule connexion ;
+  un compte sans rôle reçoit 403 partout.
+- Limites : l'action Zitadel est propre à l'organisation plateforme (les autres organisations la recevront par
+  l'opérateur) ; l'interface Nexus demande encore sa propre connexion après le SSO (Nexus CE n'a pas d'OIDC).
 
 ## TLS local (HTTPS partout)
 

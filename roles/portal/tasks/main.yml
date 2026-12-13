@@ -72,6 +72,9 @@
         main:
           enabled: true
           ingressClassName: traefik
+          annotations:
+            # Connexion Zitadel obligatoire et rôle « portail » exigé (rôle sso)
+            traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-portail@kubernetescrd"
           hosts:
             - host: "{{ portal_host }}"
               paths:

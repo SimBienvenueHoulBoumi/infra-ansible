@@ -190,6 +190,8 @@
         name: nexus
         namespace: "{{ nexus_namespace }}"
         annotations:
+          # Connexion Zitadel obligatoire et rôle « nexus » exigé (rôle sso)
+          traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-nexus@kubernetescrd"
           gethomepage.dev/enabled: "true"
           gethomepage.dev/name: Nexus
           gethomepage.dev/group: Plateforme
@@ -204,6 +206,29 @@
             http:
               paths:
                 - path: /
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+    # Outils de build (Maven, npm, pip) et API : pas de connexion par navigateur possible, donc pas de SSO ;
+    # Nexus y applique sa propre authentification (identifiant, jeton). Chemins plus longs : prioritaires sur « / ».
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: nexus-api
+        namespace: "{{ nexus_namespace }}"
+        annotations:
+          gethomepage.dev/enabled: "false"
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ nexus_host }}"
+            http:
+              paths:
+                - path: /repository
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
+                - path: /service/rest
                   pathType: Prefix
                   backend:
                     service: { name: nexus, port: { name: http } }

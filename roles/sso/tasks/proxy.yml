@@ -1,0 +1,130 @@
+---
+# oauth2-proxy et middlewares Traefik. Une session (cookie sur tout le domaine devzone) vaut pour tous les services.
+
+- name: Générer ou relire le secret du cookie de session (32 octets)
+  ansible.builtin.set_fact:
+    sso_cookie_secret: >-
+      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/oauth2-proxy-cookie-secret',
+      length=32, chars=['ascii_letters', 'digits']) }}
+  no_log: true
+
+- name: Relire les identifiants OIDC
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sso_namespace }}"
+    name: oauth2-proxy-oidc
+  register: sso_oidc
+  no_log: true
+
+- name: Donner la CA locale à oauth2-proxy (il vérifie le certificat de Zitadel)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: devzone-ca
+        namespace: "{{ sso_namespace }}"
+      data:
+        ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
+
+- name: Ajouter le dépôt Helm oauth2-proxy
+  kubernetes.core.helm_repository:
+    name: "{{ sso_chart_repo_name }}"
+    repo_url: "{{ sso_chart_repo_url }}"
+
+- name: Installer oauth2-proxy (chart épinglé)
+  kubernetes.core.helm:
+    name: oauth2-proxy
+    chart_ref: "{{ sso_chart_repo_name }}/oauth2-proxy"
+    chart_version: "{{ sso_chart_version }}"
+    release_namespace: "{{ sso_namespace }}"
+    context: "{{ minikube_profile }}"
+    wait: true
+    wait_timeout: 5m
+    values:
+      config:
+        clientID: "{{ sso_oidc.resources[0].data.clientId | b64decode | trim }}"
+        clientSecret: "{{ sso_oidc.resources[0].data.clientSecret | b64decode | trim }}"
+        cookieSecret: "{{ sso_cookie_secret }}"
+      extraArgs:
+        provider: oidc
+        oidc-issuer-url: "https://{{ identity_host }}"
+        provider-ca-file: /etc/devzone-ca/ca.crt
+        redirect-url: "https://{{ sso_host }}/oauth2/callback"
+        scope: "openid profile email urn:zitadel:iam:org:project:id:{{ sso_project_id }}:aud"
+        oidc-groups-claim: groups
+        cookie-domain: ".{{ devzone_domain }}"
+        whitelist-domain: ".{{ devzone_domain }}"
+        cookie-secure: "true"
+        email-domain: "*"
+        reverse-proxy: "true"
+        set-xauthrequest: "true"
+        skip-provider-button: "true"
+        upstream: static://202
+      extraVolumes:
+        - name: devzone-ca
+          configMap: { name: devzone-ca }
+      extraVolumeMounts:
+        - { name: devzone-ca, mountPath: /etc/devzone-ca, readOnly: true }
+      ingress:
+        enabled: true
+        className: traefik
+        path: /
+        pathType: Prefix
+        hosts: ["{{ sso_host }}"]
+        annotations:
+          gethomepage.dev/enabled: "false"
+  no_log: true
+
+- name: Middleware de connexion (sans session, oauth2-proxy redirige vers Zitadel)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: sso-login
+        namespace: "{{ sso_namespace }}"
+      spec:
+        forwardAuth:
+          address: "http://oauth2-proxy.{{ sso_namespace }}.svc.cluster.local/"
+          trustForwardHeader: true
+          authResponseHeaders: [X-Auth-Request-User, X-Auth-Request-Email, X-Auth-Request-Groups]
+
+- name: Middlewares de contrôle de rôle (connecté sans le rôle = 403)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: "sso-{{ item.key }}-role"
+        namespace: "{{ sso_namespace }}"
+      spec:
+        forwardAuth:
+          address: "http://oauth2-proxy.{{ sso_namespace }}.svc.cluster.local/oauth2/auth?allowed_groups={{ item.key }}"
+          trustForwardHeader: true
+          authResponseHeaders: [X-Auth-Request-User, X-Auth-Request-Email, X-Auth-Request-Groups]
+  loop: "{{ sso_roles }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Middlewares à poser sur les routes (sso-<rôle> = connexion puis rôle)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: "sso-{{ item.key }}"
+        namespace: "{{ sso_namespace }}"
+      spec:
+        chain:
+          middlewares:
+            - name: sso-login
+            - name: "sso-{{ item.key }}-role"
+  loop: "{{ sso_roles }}"
+  loop_control:
+    label: "{{ item.key }}"

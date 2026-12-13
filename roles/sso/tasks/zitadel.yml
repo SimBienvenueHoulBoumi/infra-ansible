@@ -1,0 +1,162 @@
+---
+# Zitadel : action « groups » (claim des rôles), branchée sur le flux Complement Token, et client OIDC.
+
+- name: Chercher l'action « groupsClaim »
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/actions/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - actionNameQuery: { name: groupsClaim, method: TEXT_QUERY_METHOD_EQUALS }
+  register: sso_action_search
+  no_log: true
+
+- name: Créer l'action « groupsClaim »
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/actions"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: groupsClaim
+      script: "{{ lookup('ansible.builtin.file', 'groups-claim.js') }}"
+      timeout: 10s
+      allowedToFail: true
+  register: sso_action_created
+  when: sso_action_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Mettre à jour le script de l'action s'il a changé
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/actions/{{ sso_action_search.json.result[0].id }}"
+    method: PUT
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: groupsClaim
+      script: "{{ lookup('ansible.builtin.file', 'groups-claim.js') }}"
+      timeout: 10s
+      allowedToFail: true
+  when:
+    - sso_action_search.json.result is defined
+    - sso_action_search.json.result[0].script != lookup('ansible.builtin.file', 'groups-claim.js')
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant de l'action
+  ansible.builtin.set_fact:
+    sso_action_id: >-
+      {{ sso_action_created.json.id if sso_action_search.json.result is not defined
+         else sso_action_search.json.result[0].id }}
+
+- name: Lire le flux Complement Token
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/flows/2"
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+  register: sso_flow
+  no_log: true
+
+- name: Brancher l'action avant les informations utilisateur (4) et avant le jeton d'accès (5)
+  vars:
+    sso_trigger_actions: >-
+      {{ (sso_flow.json.flow.triggerActions if sso_flow.json.flow.triggerActions is defined else [])
+         | selectattr('triggerType.id', 'equalto', item) | map(attribute='actions') | flatten
+         | map(attribute='id') | list }}
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/flows/2/trigger/{{ item }}"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { actionIds: ["{{ sso_action_id }}"] }
+  loop: ["4", "5"]
+  when: sso_action_id not in sso_trigger_actions
+  changed_when: true
+  no_log: true
+
+- name: Chercher l'application OIDC « oauth2-proxy »
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - nameQuery: { name: oauth2-proxy, method: TEXT_QUERY_METHOD_EQUALS }
+  register: sso_app_search
+  no_log: true
+
+- name: Lire les identifiants OIDC déjà rangés
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sso_namespace }}"
+    name: oauth2-proxy-oidc
+  register: sso_oidc_secret
+  no_log: true
+
+- name: Créer l'application OIDC « oauth2-proxy »
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/oidc"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: oauth2-proxy
+      redirectUris: ["https://{{ sso_host }}/oauth2/callback"]
+      postLogoutRedirectUris: ["https://{{ portal_host }}"]
+      responseTypes: [OIDC_RESPONSE_TYPE_CODE]
+      grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_REFRESH_TOKEN]
+      appType: OIDC_APP_TYPE_WEB
+      authMethodType: OIDC_AUTH_METHOD_TYPE_BASIC
+      idTokenUserinfoAssertion: true
+      idTokenRoleAssertion: true
+  register: sso_app_created
+  when: sso_app_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Régénérer le secret client si l'application existe sans identifiants rangés
+  ansible.builtin.uri:
+    url: >-
+      {{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/{{ sso_app_search.json.result[0].id }}/oidc_config/_generate_client_secret
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: {}
+  register: sso_app_regen
+  when:
+    - sso_app_search.json.result is defined
+    - sso_oidc_secret.resources | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Ranger les identifiants OIDC dans un secret Kubernetes
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: oauth2-proxy-oidc
+        namespace: "{{ sso_namespace }}"
+      stringData:
+        clientId: >-
+          {{ sso_app_created.json.clientId if sso_app_search.json.result is not defined
+             else sso_app_search.json.result[0].oidcConfig.clientId }}
+        clientSecret: >-
+          {{ sso_app_created.json.clientSecret if sso_app_search.json.result is not defined
+             else sso_app_regen.json.clientSecret }}
+  when: sso_app_search.json.result is not defined or sso_oidc_secret.resources | length == 0
+  no_log: true

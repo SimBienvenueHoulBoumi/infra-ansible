@@ -27,6 +27,8 @@
       tags: [argocd]
     - role: identity
       tags: [identity]
+    - role: sso
+      tags: [sso]
     - role: harbor
       tags: [harbor]
     - role: nexus
