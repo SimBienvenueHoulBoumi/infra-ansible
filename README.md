@@ -268,24 +268,26 @@ Rejoue en code : compte CI Nexus (lecture, publication, image Docker, suppressio
 route sans session (302 SSO, 200 public, 401 authentification de l'outil), et SSO de bout en bout (une connexion
 `admin` ouvre portail, Traefik et Nexus ; un compte de test sans rôle reçoit 403, puis il est supprimé).
 
-## GitLab (écrit, pas encore branché dans `site.yml`)
+## GitLab
 
-Rôle `gitlab`, à brancher après la reconstruction en 24 Go (la VM de 16 Go est trop petite) :
+Rôles `gitlab` puis `gitlab_runner`, en fin de `site.yml` :
 
 - image Omnibus `gitlab/gitlab-ce:19.6.3-ce.0` en StatefulSet (volumes de configuration et de données), base
   CloudNativePG (extensions `pg_trgm` et `btree_gist` créées à l'initialisation par le superutilisateur, GitLab n'a
   aucun droit superutilisateur), derrière Traefik sur `https://gitlab.devzone.localhost` ;
-- configuration Omnibus (secrets inclus) dans un secret Kubernetes ; mot de passe root et jeton d'API dans `~/.devzone` ;
+- configuration Omnibus (secrets inclus) dans un secret Kubernetes ; CA locale recopiée dans le volume de
+  configuration par un conteneur d'initialisation (Omnibus doit pouvoir déplacer ce fichier) ;
 - connexion par Zitadel (OIDC) dans un projet Zitadel dédié avec vérification de rôle : sans le rôle `gitlab-user`,
   Zitadel refuse la connexion ; inscriptions libres fermées ;
-- registre GitLab, agent Kubernetes et supervision interne désactivés (Harbor fait le registre ; économie de mémoire).
+- registre GitLab, agent Kubernetes et supervision interne désactivés (Harbor fait le registre ; économie de mémoire) ;
+- runner d'instance `devzone-kubernetes` (executor Kubernetes), jobs bornés : voir `roles/gitlab_runner/README.md`.
 - **GitLab ↔ Nexus** : variables CI/CD de l'instance (`NEXUS_URL`, `NEXUS_MAVEN_URL`, `NEXUS_NPM_REGISTRY`,
   `NEXUS_PYPI_INDEX`, `NEXUS_GOPROXY`, `NEXUS_COMPOSER_URL`, `NEXUS_DOCKER_REGISTRY`…) et identifiants du compte
   `gitlab-ci` **masqués** (`NEXUS_USER`, `NEXUS_PASSWORD`) : tout pipeline les reçoit sans configuration.
 - **GitLab ↔ Argo CD** : groupe GitLab `deployments` ; un jeton de groupe en lecture seule est déclaré comme modèle
   d'identifiants Argo CD (tout dépôt du groupe est lisible sans le déclarer) ; un webhook système GitLab appelle
   Argo CD à chaque push (synchronisation immédiate). Argo CD fait confiance à la CA locale pour GitLab.
-- Ces intégrations sont écrites mais **non testées** tant que GitLab n'est pas déployé (après la reconstruction).
+- Ces deux intégrations sont appliquées, mais pas encore éprouvées par un pipeline réel.
 
 ## Identifiants et secrets (Ansible Vault)
 
@@ -303,6 +305,42 @@ Rôle `gitlab`, à brancher après la reconstruction en 24 Go (la VM de 16 Go es
 ansible-vault view inventory/group_vars/devmac/vault.yml    # lire
 ansible-vault edit inventory/group_vars/devmac/vault.yml    # modifier
 ```
+
+## Accès : adresses, identifiants et mots de passe
+
+Les commandes se lancent depuis ce dossier (`infraAsCode/ansible`). La clé du coffre est lue dans le Trousseau :
+rien à saisir.
+
+```bash
+ansible-vault view inventory/group_vars/devmac/vault.yml                     # tout le coffre
+ansible-vault view inventory/group_vars/devmac/vault.yml | grep zitadel_admin # une seule entrée
+```
+
+| Service | Adresse | Identifiant | Mot de passe |
+|---|---|---|---|
+| Portail (liens de tous les services) | https://devzone.localhost | connexion Zitadel | connexion Zitadel |
+| Zitadel (comptes, rôles) | https://zitadel.devzone.localhost/ui/console | `vault_zitadel_admin_user` suivi de `@devzone.zitadel.devzone.localhost` | `vault_zitadel_admin_password` |
+| GitLab | https://gitlab.devzone.localhost | bouton « Zitadel » ; ou local : `vault_gitlab_root_user` | `vault_gitlab_root_password` |
+| Harbor | https://harbor.devzone.localhost | bouton « Login via OIDC » ; ou local : `vault_harbor_admin_user` | `vault_harbor_admin_password` |
+| Nexus | https://nexus.devzone.localhost | `vault_nexus_admin_user` | `vault_nexus_admin_password` |
+| Nexus, compte de la CI | (variables CI de GitLab) | `vault_nexus_ci_user` | `vault_nexus_ci_password` |
+| Argo CD | https://argocd.devzone.localhost | `admin` | `kubectl --context devzone -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' \| base64 -d` |
+| Traefik (tableau de bord) | https://traefik.devzone.localhost/dashboard/ | connexion Zitadel | connexion Zitadel |
+
+**Connexion à Zitadel** : l'identifiant est le **nom complet**, avec le domaine de l'organisation
+(`<vault_zitadel_admin_user>@devzone.zitadel.devzone.localhost`). Un nom court seul est refusé (« Utilisateur
+non trouvé »).
+
+**Connexion unique (état actuel)** : une seule connexion Zitadel ouvre une session (cookie sur tout
+`.devzone.localhost`) valable pour tous les services auxquels le compte a droit (rôles du projet `plateforme`).
+
+| Service | Après la connexion Zitadel |
+|---|---|
+| Portail, tableau de bord Traefik | accès direct (middleware SSO) |
+| GitLab, Harbor | un clic sur le bouton Zitadel / OIDC, sans mot de passe |
+| Nexus | middleware SSO à l'entrée, puis connexion Nexus (l'édition CE n'a pas d'OIDC) |
+| Argo CD | compte `admin` local (OIDC Zitadel pas encore configuré) |
+
 
 ## TLS local (HTTPS partout)
 
