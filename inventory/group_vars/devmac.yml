@@ -206,11 +206,30 @@ nexus_jvm_params: "-Xms1g -Xmx2g -XX:MaxDirectMemorySize=1g"
 nexus_cpu_request: 500m
 nexus_memory_request: 3Gi
 nexus_memory_limit: 4Gi
-# Dépôts par format : un proxy vers le registre public, un dépôt hébergé, un groupe qui réunit les deux
+# Dépôts Nexus, déclarés un par un. kind : proxy (cache d'un registre public), hosted (publication, écriture
+# unique : une version publiée n'est jamais écrasée) ou group (adresse unique à donner aux outils).
+# Docker : routage par chemin (image nexus.devzone.localhost/<dépôt>/<image>), recommandé par Sonatype.
 nexus_repositories:
-  - { format: maven2, name: maven, remote: "https://repo1.maven.org/maven2/" }
-  - { format: npm, name: npm, remote: "https://registry.npmjs.org/" }
-  - { format: pypi, name: pypi, remote: "https://pypi.org/" }
+  - { name: maven-proxy, format: maven, kind: proxy, remote: "https://repo1.maven.org/maven2/" }
+  - { name: maven-hosted, format: maven, kind: hosted }
+  - { name: maven-group, format: maven, kind: group, members: [maven-hosted, maven-proxy] }
+  - { name: npm-proxy, format: npm, kind: proxy, remote: "https://registry.npmjs.org/" }
+  - { name: npm-hosted, format: npm, kind: hosted }
+  - { name: npm-group, format: npm, kind: group, members: [npm-hosted, npm-proxy] }
+  - { name: pypi-proxy, format: pypi, kind: proxy, remote: "https://pypi.org/" }
+  - { name: pypi-hosted, format: pypi, kind: hosted }
+  - { name: pypi-group, format: pypi, kind: group, members: [pypi-hosted, pypi-proxy] }
+  - { name: go-proxy, format: go, kind: proxy, remote: "https://proxy.golang.org/" }
+  - { name: composer-proxy, format: composer, kind: proxy, remote: "https://repo.packagist.org/" }
+  - { name: docker-hosted, format: docker, kind: hosted }
+  - { name: docker-proxy, format: docker, kind: proxy, remote: "https://registry-1.docker.io" }
+  - { name: docker-group, format: docker, kind: group, members: [docker-hosted, docker-proxy] }
+# Contrat de licence de Nexus Community Edition (https://links.sonatype.com/products/nxrm/ce-eula).
+# Sans acceptation, Nexus bloque une partie de ses fonctions (dont le registre Docker). L'accepter engage
+# juridiquement : c'est une décision de l'utilisateur, à passer à true en connaissance de cause.
+nexus_accept_eula: false
+# Realms actifs, dans l'ordre : comptes Nexus, jetons Docker (docker login) et npm (npm login)
+nexus_realms: [NexusAuthenticatingRealm, DockerToken, NpmToken]
 # Dépôts créés d'office par Nexus, en doublon avec la convention <format>-proxy/-hosted/-group : retirés
 nexus_default_repositories_removed:
   - maven-central

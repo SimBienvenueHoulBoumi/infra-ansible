@@ -237,6 +237,11 @@
                   pathType: Prefix
                   backend:
                     service: { name: nexus, port: { name: http } }
+                # API du registre Docker (routage par chemin) : docker login/push/pull
+                - path: /v2
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
   loop_control:
     label: "{{ item.kind }}/{{ item.metadata.name }}"
 
