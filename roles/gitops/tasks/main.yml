@@ -1,13 +1,27 @@
 ---
-# Racine GitOps : accès au dépôt privé par clé de déploiement (lecture seule).
-# Non branché dans site.yml tant que la clé n'est pas fournie par GITOPS_DEPLOY_KEY.
+# Racine GitOps : accès au dépôt privé par clé de déploiement en lecture seule.
+# Autonome : la clé est créée et enregistrée sur GitHub si elle manque, puis lue par Ansible
+# (jamais affichée, jamais dans Git).
 
-- name: Vérifier que la clé de déploiement est fournie
-  ansible.builtin.assert:
-    that:
-      - lookup('ansible.builtin.env', 'GITOPS_DEPLOY_KEY') | length > 0
-    fail_msg: "Variable d'environnement GITOPS_DEPLOY_KEY absente : exporter la clé privée de déploiement."
-  no_log: true
+- name: Créer la clé de déploiement si elle manque
+  ansible.builtin.command: >-
+    ssh-keygen -t ed25519 -N "" -C {{ gitops_deploy_key_title }} -f {{ gitops_deploy_key_file }}
+  args:
+    creates: "{{ gitops_deploy_key_file }}"
+
+- name: Lister les clés de déploiement du dépôt GitOps sur GitHub
+  ansible.builtin.command: >-
+    {{ gh_bin }} repo deploy-key list --repo {{ gitops_repo_slug }} --json title -q '.[].title'
+  register: gitops_keys
+  changed_when: false
+  check_mode: false
+
+- name: Enregistrer la clé publique sur GitHub (lecture seule)
+  ansible.builtin.command: >-
+    {{ gh_bin }} repo deploy-key add {{ gitops_deploy_key_file }}.pub
+    --repo {{ gitops_repo_slug }} --title {{ gitops_deploy_key_title }}
+  when: gitops_deploy_key_title not in gitops_keys.stdout_lines
+  changed_when: true
 
 - name: Déclarer le dépôt GitOps auprès d'Argo CD (secret de dépôt)
   no_log: true
@@ -26,7 +40,7 @@
       stringData:
         type: git
         url: "{{ gitops_repo_url }}"
-        sshPrivateKey: "{{ lookup('ansible.builtin.env', 'GITOPS_DEPLOY_KEY') }}"
+        sshPrivateKey: "{{ lookup('ansible.builtin.file', gitops_deploy_key_file) }}\n"
 
 - name: Appliquer la racine GitOps (app of apps)
   kubernetes.core.k8s:

@@ -1,139 +1,81 @@
-# Ansible — infra locale
+# Ansible — infra locale devzone
 
-Dossier portable : tout se pilote depuis ce répertoire.
+Tout le poste se construit avec **une seule commande**, depuis ce répertoire :
+
+```bash
+ansible-playbook rebuild.yml -K    # reconstruction complète depuis zéro (supprime tout, puis réinstalle)
+ansible-playbook site.yml -K       # installation ou mise à jour, sans rien supprimer (idempotent)
+```
+
+`-K` demande le mot de passe sudo une seule fois pour tout le run. Il est vérifié dès le début par le
+rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute modification.
+
+## Ce que construit `site.yml`, dans l'ordre
+
+| Rôle | Résultat |
+|---|---|
+| `sudo_guard` | compte admin exigé, mot de passe vérifié, aucune règle `NOPASSWD` |
+| `minikube` | VM qemu (réseau `builtin`, 16 Go, 100 Go), CNI **Calico** (les `NetworkPolicy` s'appliquent), metrics-server, outils Homebrew |
+| `traefik` | ingress unique, HTTP redirigé vers HTTPS, journal d'accès, dashboard |
+| `certs` | cert-manager, CA locale, certificat `*.devzone.localhost` |
+| `policies` | Kyverno : `Service` `NodePort` / `LoadBalancer` refusés |
+| `portal` | portail Homepage, découverte automatique des routes |
+| `access` | port-forward Traefik sur `127.0.0.1:80/443`, `/etc/hosts`, CA dans le Trousseau |
+| `argocd` | Argo CD exposé par Traefik |
+| `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
+| `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
+| `gitops` | clé de déploiement créée et enregistrée sur GitHub si besoin, racine GitOps |
+
+Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
+`https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`.
+
+## Structure
 
 ```
 ansible/
 ├── ansible.cfg              # chemins inventaire et rôles
-├── site.yml                 # infra de base : minikube puis Argo CD
-├── gitops.yml               # racine GitOps (app of apps), à lancer à part
-├── reset.yml                # supprime le profil minikube (destructif)
-├── roles/traefik/           # ingress controller (Traefik)
-├── status.yml              # télémétrie : VM, nœuds, pods, charge
+├── site.yml                 # installation complète (point d'entrée)
+├── rebuild.yml              # reset.yml puis site.yml, en un seul run
+├── reset.yml                # supprime tout (cluster, profils, éléments Mac)
+├── status.yml               # télémétrie : VM, nœuds, pods, charge
 ├── requirements.yml         # collections Ansible (kubernetes.core)
-├── scripts/
-│   └── initialiser.sh         # enchaîne clé, VM, Argo CD et racine GitOps
 ├── inventory/
-│   ├── hosts.yml            # machines cibles (groupes)
-│   └── group_vars/
-│       └── devmac.yml       # variables du groupe devmac (seule source de valeurs)
-└── roles/
-    ├── minikube/            # installe minikube + qemu, démarre le cluster
-    ├── argocd/              # installe Argo CD (chart épinglé)
-    ├── gitops/              # secret de dépôt (clé de déploiement) + racine
-    └── gitlab_runner/       # runner GitLab borné (non branché)
+│   ├── hosts.yml
+│   └── group_vars/devmac.yml   # seule source de valeurs (aucune valeur par défaut dans les rôles)
+└── roles/                   # un rôle par brique (tableau ci-dessus) + gitlab_runner (non branché)
 ```
 
 ## Prérequis
 
-- macOS avec virtualisation disponible (`sysctl kern.hv_support` = 1).
-- Homebrew, Helm, `ansible-lint`.
+- macOS avec virtualisation (`sysctl kern.hv_support` = 1), Homebrew, `gh` connecté à GitHub
+  (clé de déploiement GitOps), accès SSH au dépôt `devzone-org-operator`.
 - Collections : `ansible-galaxy collection install -r requirements.yml`.
-- Aucune permission « Réseau local » n'est nécessaire : le driver qemu en réseau `builtin`
-  passe uniquement par `127.0.0.1`.
+- Aucune permission « Réseau local » : le driver qemu en réseau `builtin` passe par `127.0.0.1`.
 
-## Commandes
-
-### Installer l'infra de base
+## Commandes utiles
 
 ```bash
-ansible-playbook site.yml                       # tout : minikube + Argo CD
-ansible-playbook site.yml --tags minikube       # VM seule
-ansible-playbook site.yml --tags argocd         # Argo CD seul
+ansible-playbook site.yml -K --tags traefik     # une seule brique (le garde-fou sudo tourne toujours)
+ansible-playbook status.yml                     # télémétrie
+ansible-playbook site.yml --syntax-check && ansible-lint
+kubectl --context devzone get organizations     # espaces créés par l'opérateur
 ```
 
-### Racine GitOps
-
-Nécessite la variable `GITOPS_DEPLOY_KEY` (clé privée de déploiement, lecture seule) :
-
-```bash
-export GITOPS_DEPLOY_KEY="$(cat ~/.ssh/platform_deploy)"
-ansible-playbook gitops.yml
-```
-
-### Initialiser l'infra en une fois
-
-Depuis le Terminal (pas depuis un agent) :
-
-```bash
-bash scripts/initialiser.sh
-```
-
-Il crée la clé de déploiement si elle manque, l'ajoute à GitHub, propose une réinitialisation
-complète (confirmation « oui »), installe le poste complet (`site.yml`) et applique la racine GitOps.
-
-### Vérifier avant d'appliquer
-
-```bash
-ansible-playbook site.yml --syntax-check
-ansible-lint
-
-# installer mionikube
-ansible-playbook site.yml --tags minikube
-
-# verifier l'installation
-ansible-playbook site.yml --tags minikube --check --diff
-```
-
-### Réinitialiser
-
-```bash
-ansible-playbook reset.yml                      # supprime le profil minikube
-```
-
-Puis relancer `site.yml`. Une VM ne se redimensionne pas en place : la recréer est nécessaire
-pour passer à une nouvelle taille.
-
-### Voir l'état du cluster
-
-```bash
-minikube status -p devzone
-minikube kubectl -p devzone -- get applications -n argocd
-```
-
-## État actuel
-
-| Élément | État |
-|---|---|
-| Rôle `minikube` (VM qemu réseau builtin, profil `devzone`, 16 Go, 100 Go) | écrit, validé, cluster à créer depuis le Terminal |
-| Rôle `argocd` (chart 10.20.9, surveille `argocd` et `devzone-argocd`) | écrit, validé, non appliqué |
-| Rôle `gitops` (secret de dépôt par clé de déploiement, racine app of apps) | écrit, lancé par `gitops.yml` |
-| Rôle `gitlab_runner` (executor Kubernetes, quota, `privileged: false`) | écrit, **non branché** : GitLab n'existe pas encore |
-| Script `scripts/initialiser.sh` | écrit, à lancer depuis le Terminal |
-| Devcontainer Linux (Feature `minikube-local`) | écrit dans le dépôt `devcontainer-minikube`, **build non validé** |
-
-Les rôles `minikube` et `argocd` supposent **macOS** (qemu via Homebrew, `sysctl`). Pour un
-devcontainer Ubuntu, ils devront être adaptés : c'est la prochaine étape.
+Une VM ne se redimensionne pas et son CNI ne change pas en place : changer la mémoire, le disque ou
+le CNI demande `rebuild.yml`.
 
 ## Dépôts liés
 
 - Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `feat/infra`)
-- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (privé, branche `feat/minikube-feature`)
+- Opérateur : https://github.com/SimBienvenueHoulBoumi/devzone-org-operator (privé, `main`)
 - Dépôt GitOps : https://github.com/SimBienvenueHoulBoumi/platform (privé, `main`)
-
-## Valeurs importantes (`inventory/group_vars/devmac.yml`)
-
-| Variable | Valeur | Remarque |
-|---|---|---|
-| `minikube_profile` | `devzone` | nom attendu par devzone (`minikube start -p devzone`) |
-| `minikube_memory_mb` | `16384` | une VM ne se redimensionne pas : recréer avec `reset.yml` |
-| `minikube_disk_size` | `100g` | |
-| `minikube_kubelet_extra` | réservations et rotation des images | évite que les jobs CI saturent la VM |
-| `argocd_app_namespaces` | `argocd,devzone-argocd` | Argo CD surveille les Applications générées par devzone |
-| `gitops_repo_url` | dépôt `platform` en SSH | nécessite `GITOPS_DEPLOY_KEY` |
-
-## Premier lancement (macOS)
-
-1. `ansible-playbook site.yml -K` : garde-fou sudo, VM, Traefik, TLS, accès navigateur, Argo CD.
-2. Exporter la clé de déploiement, puis `ansible-playbook gitops.yml`.
-
-Ou tout en une fois : `bash scripts/initialiser.sh`.
+- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (privé, **build non validé**)
 
 ## Prochaines étapes
 
-- Adapter les rôles `minikube` et `argocd` pour Linux (driver `docker`, sans Homebrew).
-- Épingler la version Ubuntu du devcontainer, puis valider le build de la Feature.
-- Brancher `gitlab_runner` une fois GitLab installé, et choisir le mode d'authentification du runner.
+- Argo CD connecté à Zitadel (groupes `<organisation>:<rôle>`) et `oauth2-proxy` devant le portail et Traefik.
+- Rôles par défaut (portail, Argo CD en lecture) attribués automatiquement aux nouveaux utilisateurs.
+- Adapter les rôles à Linux (devcontainer) ; brancher `gitlab_runner` une fois GitLab installé.
 
 ## Voir les pods et les conteneurs
 
@@ -234,13 +176,9 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 - Limites : la mutation s'applique à la création ou à la mise à jour d'une route ; les icônes sont
   chargées par le navigateur depuis Internet.
 
-## Identité et organisations (Zitadel) — phase 1, non déployée
+## Identité et organisations (Zitadel)
 
-Playbook séparé, hors de `site.yml` tant que le poste n'est pas validé :
-
-```bash
-ansible-playbook identity.yml
-```
+Installé par le rôle `identity` de `site.yml` (`--tags identity` pour le relancer seul).
 
 - **Zitadel** (chart épinglé 10.5.0, Zitadel v4.19.2) sur `https://zitadel.devzone.localhost`, console sur
   `/ui/console`, interface de connexion sur `/ui/v2/login`, derrière Traefik (HTTP/2 `h2c`).
@@ -290,12 +228,15 @@ Tout ce que le code crée hors du cluster est listé ici, avec sa suppression :
 | CA `devzone local CA` dans le Trousseau système | `access` | oui |
 | `~/.devzone/local-ca.pem` et journal du port-forward | `access` | oui |
 | Formules Homebrew (`minikube`, `qemu`, `helm`, `k9s`, `kubernetes-cli`) | `minikube` | non (volontairement) |
+| Secrets Zitadel `~/.devzone/zitadel-*` (clé maître, mots de passe) | `identity` | non : la réinstallation réutilise les mêmes |
+| Clé de déploiement `~/.ssh/platform_deploy` et sa clé publique sur GitHub | `gitops` | non : réutilisée |
+| Sources de l'opérateur `../devzone-org-operator` | `operator` | non : dépôt Git |
 
 À l'installation, chaque tâche vérifie l'état avant d'agir : le fichier est réécrit seulement s'il
 change, le bloc `/etc/hosts` est remplacé, et la CA n'est ajoutée au Trousseau que si elle est absente.
 Le port-forward n'est rechargé que si son LaunchDaemon a changé.
 
-Désinstallation complète (demande une confirmation dans `initialiser.sh`, droits root requis) :
+Désinstallation complète (droits root requis) :
 
 ```bash
 ansible-playbook reset.yml -K
@@ -330,4 +271,4 @@ Faits vérifiés pendant la session, dans l'ordre chronologique :
 3. L'ajouter à `site.yml` (ou à un playbook dédié) avec un tag.
 
 Les secrets ne passent jamais dans Git : ils viennent de variables d'environnement
-(`GITOPS_DEPLOY_KEY`, `GITLAB_RUNNER_TOKEN`) et sont masqués avec `no_log: true` au niveau de la tâche.
+(clé de déploiement lue par le rôle `gitops`, `GITLAB_RUNNER_TOKEN`) et sont masqués avec `no_log: true` au niveau de la tâche.

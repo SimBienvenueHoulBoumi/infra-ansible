@@ -1,0 +1,9 @@
+---
+# Reconstruction complète, en une seule commande et une seule saisie du mot de passe sudo :
+# supprime tout (reset.yml) puis réinstalle tout (site.yml).
+#   ansible-playbook rebuild.yml -K
+- name: Supprimer l'existant
+  ansible.builtin.import_playbook: reset.yml
+
+- name: Tout réinstaller
+  ansible.builtin.import_playbook: site.yml

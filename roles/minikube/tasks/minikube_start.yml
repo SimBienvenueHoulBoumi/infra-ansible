@@ -15,6 +15,7 @@
         -p {{ minikube_profile }}
         --driver={{ minikube_driver }}
         --network={{ minikube_network }}
+        --cni={{ minikube_cni }}
         --cpus={{ minikube_cpus }}
         --memory={{ minikube_memory_mb }}
         --disk-size={{ minikube_disk_size }}

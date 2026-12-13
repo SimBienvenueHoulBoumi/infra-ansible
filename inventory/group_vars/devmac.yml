@@ -20,6 +20,7 @@ minikube_brew_formulas:
 
 minikube_bin: "{{ homebrew_bin_dir }}/minikube"
 kubectl_bin: "{{ homebrew_bin_dir }}/kubectl"
+gh_bin: "{{ homebrew_bin_dir }}/gh"
 
 # Cluster minikube
 minikube_profile: devzone
@@ -28,6 +29,8 @@ minikube_profile: devzone
 # Limite : pas de minikube tunnel ni d'IP LoadBalancer ; l'accès passe par un port-forward (rôle access).
 minikube_driver: qemu
 minikube_network: builtin
+# Calico applique les NetworkPolicy (isolation entre organisations). Choisi à la création du cluster.
+minikube_cni: calico
 minikube_cpus: 4
 minikube_memory_mb: 16384
 minikube_disk_size: 100g
@@ -86,6 +89,10 @@ argocd_host: "argocd.{{ devzone_domain }}"
 gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
 gitops_repo_revision: main
 gitops_root_path: apps
+gitops_repo_slug: SimBienvenueHoulBoumi/platform
+# Clé de déploiement en lecture seule : créée et enregistrée sur GitHub par le rôle si elle manque
+gitops_deploy_key_file: "{{ ansible_facts['env']['HOME'] }}/.ssh/platform_deploy"
+gitops_deploy_key_title: argocd-platform
 
 # Dépôts Helm préfixés devzone- : évite les conflits avec les dépôts Helm déjà présents sur le poste.
 
@@ -146,3 +153,12 @@ identity_db_storage: 5Gi
 identity_chart_repo_name: devzone-zitadel
 identity_chart_repo_url: https://charts.zitadel.com
 identity_chart_version: "10.5.0"
+
+# Opérateur d'organisations (Zitadel → espace isolé par organisation dans le cluster)
+operator_repo_url: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
+operator_version: main
+operator_src_dir: "{{ playbook_dir }}/../devzone-org-operator"
+operator_image_name: devzone-org-operator
+operator_namespace: devzone-system
+operator_zitadel_user: devzone-org-operator
+operator_token_secret: devzone-org-operator-zitadel

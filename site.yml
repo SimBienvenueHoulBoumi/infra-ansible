@@ -1,5 +1,7 @@
 ---
-# Point d'entrée unique. Chaque nouveau rôle s'ajoute à la liste `roles`.
+# Point d'entrée unique : installe ou met à jour tout le poste. Idempotent, relançable à volonté.
+#   ansible-playbook site.yml -K
+# Reconstruction complète depuis zéro : ansible-playbook rebuild.yml -K
 - name: Poste de développement macOS
   hosts: devmac
   roles:
@@ -19,3 +21,9 @@
       tags: [access]
     - role: argocd
       tags: [argocd]
+    - role: identity
+      tags: [identity]
+    - role: operator
+      tags: [operator]
+    - role: gitops
+      tags: [gitops]
