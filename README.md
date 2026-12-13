@@ -262,6 +262,18 @@ Rejoue en code : relecture des sauvegardes dans le cluster (`pg_restore --list`,
 route sans session (302 SSO, 200 public, 401 authentification de l'outil), et SSO de bout en bout (une connexion
 `admin` ouvre portail, Traefik et Nexus ; un compte de test sans rôle reçoit 403, puis il est supprimé).
 
+## GitLab (écrit, pas encore branché dans `site.yml`)
+
+Rôle `gitlab`, à brancher après la reconstruction en 24 Go (la VM de 16 Go est trop petite) :
+
+- image Omnibus `gitlab/gitlab-ce:19.6.3-ce.0` en StatefulSet (volumes de configuration et de données), base
+  CloudNativePG (extensions `pg_trgm` et `btree_gist` créées à l'initialisation par le superutilisateur, GitLab n'a
+  aucun droit superutilisateur), derrière Traefik sur `https://gitlab.devzone.localhost` ;
+- configuration Omnibus (secrets inclus) dans un secret Kubernetes ; mot de passe root et jeton d'API dans `~/.devzone` ;
+- connexion par Zitadel (OIDC) dans un projet Zitadel dédié avec vérification de rôle : sans le rôle `gitlab-user`,
+  Zitadel refuse la connexion ; inscriptions libres fermées ;
+- registre GitLab, agent Kubernetes et supervision interne désactivés (Harbor fait le registre ; économie de mémoire).
+
 ## TLS local (HTTPS partout)
 
 Toutes les URL sont sous `devzone.localhost` (variable `devzone_domain`). Un certificat joker
