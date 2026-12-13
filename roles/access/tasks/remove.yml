@@ -1,6 +1,6 @@
 ---
 # Retire ce que le rôle access a installé sur le Mac. Appelé par reset.yml (droits root requis).
-- name: Arrêter et retirer le LaunchDaemon du tunnel
+- name: Arrêter et retirer le LaunchDaemon du port-forward
   ansible.builtin.command: "launchctl bootout system/{{ access_tunnel_label }}"
   become: true
   register: access_bootout
@@ -38,7 +38,7 @@
     path: "{{ certs_ca_file }}"
     state: absent
 
-- name: Supprimer le journal du tunnel
+- name: Supprimer le journal du port-forward
   ansible.builtin.file:
     path: "{{ access_tunnel_log }}"
     state: absent

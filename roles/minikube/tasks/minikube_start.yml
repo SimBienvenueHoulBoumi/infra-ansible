@@ -6,7 +6,7 @@
   failed_when: false
   check_mode: false
 
-- name: Démarrer le cluster minikube avec le driver vfkit
+- name: Démarrer le cluster minikube
   when: minikube_status.rc != 0
   block:
     - name: Lancer minikube start (durée maximale minikube_start_timeout)
@@ -14,6 +14,7 @@
         {{ minikube_bin }} start
         -p {{ minikube_profile }}
         --driver={{ minikube_driver }}
+        --network={{ minikube_network }}
         --cpus={{ minikube_cpus }}
         --memory={{ minikube_memory_mb }}
         --disk-size={{ minikube_disk_size }}
@@ -28,10 +29,7 @@
         msg:
           - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
           - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
-          - "Cause la plus fréquente sur macOS : la permission Réseau local. La VM démarre, mais minikube"
-          - "ne peut pas la joindre en SSH (no route to host vers 192.168.64.x:22)."
-          - "Correctif : Réglages Système > Confidentialité et sécurité > Réseau local, activer l'application"
-          - "qui lance le run (Terminal, iTerm ou Visual Studio Code), puis relancer ansible-playbook site.yml."
+          - "Vérifier que qemu est installé (brew list qemu) et que la virtualisation est disponible."
           - "Journal détaillé : minikube logs -p {{ minikube_profile }}"
 
 - name: Attendre que le nœud soit Ready

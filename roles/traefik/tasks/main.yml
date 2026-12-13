@@ -4,7 +4,7 @@
     name: "{{ traefik_chart_repo_name }}"
     repo_url: "{{ traefik_chart_repo_url }}"
 
-- name: Installer Traefik (chart épinglé, service LoadBalancer)
+- name: Installer Traefik (chart épinglé, service ClusterIP)
   kubernetes.core.helm:
     name: "{{ traefik_release_name }}"
     chart_ref: "{{ traefik_chart_repo_name }}/traefik"
@@ -29,7 +29,7 @@
         - --entryPoints.web.http.redirections.entryPoint.permanent=true
       service:
         spec:
-          type: LoadBalancer
+          type: ClusterIP
       ingressRoute:
         dashboard:
           enabled: true

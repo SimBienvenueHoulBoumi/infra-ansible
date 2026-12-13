@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Géré par Ansible (rôle access) : ne pas éditer à la main. -->
+<!-- Expose Traefik sur 127.0.0.1:80 et 127.0.0.1:443 (root requis pour les ports < 1024). -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -7,17 +8,22 @@
   <string>{{ access_tunnel_label }}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{{ minikube_bin }}</string>
-    <string>tunnel</string>
-    <string>-p</string>
+    <string>{{ kubectl_bin }}</string>
+    <string>--context</string>
     <string>{{ minikube_profile }}</string>
+    <string>-n</string>
+    <string>{{ traefik_namespace }}</string>
+    <string>port-forward</string>
+    <string>svc/{{ access_traefik_service }}</string>
+    <string>--address</string>
+    <string>127.0.0.1</string>
+    <string>80:80</string>
+    <string>443:443</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
     <key>HOME</key>
     <string>{{ ansible_facts['env']['HOME'] }}</string>
-    <key>MINIKUBE_HOME</key>
-    <string>{{ ansible_facts['env']['HOME'] }}/.minikube</string>
     <key>KUBECONFIG</key>
     <string>{{ ansible_facts['env']['HOME'] }}/.kube/config</string>
   </dict>
@@ -25,6 +31,8 @@
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
   <key>StandardOutPath</key>
   <string>{{ access_tunnel_log }}</string>
   <key>StandardErrorPath</key>

@@ -1,46 +1,36 @@
 ---
-# Exige les droits root (sudo) : lancer avec `-K` si le mot de passe est demandé.
-- name: Déployer le LaunchDaemon du tunnel minikube
+# Exige les droits root (sudo) : le mot de passe est demandé au lancement (ansible.cfg).
+- name: Déployer le LaunchDaemon du port-forward Traefik (127.0.0.1:80 et 443)
   ansible.builtin.template:
-    src: tunnel.plist.j2
+    src: forward.plist.j2
     dest: "/Library/LaunchDaemons/{{ access_tunnel_label }}.plist"
     owner: root
     group: wheel
     mode: "0644"
   become: true
-  register: access_plist
   notify: recharger tunnel
 
-- name: Appliquer les handlers maintenant (tunnel chargé avant la recherche de l'IP)
+- name: Appliquer les handlers maintenant (port-forward chargé avant la vérification)
   ansible.builtin.meta: flush_handlers
 
-- name: Vérifier que le tunnel est chargé
+- name: Vérifier que le LaunchDaemon est chargé
   ansible.builtin.command: "launchctl print system/{{ access_tunnel_label }}"
   become: true
-  register: access_launchd
   changed_when: false
   check_mode: false
 
-- name: Lire l'IP du LoadBalancer Traefik (attend que le tunnel la publie)
-  ansible.builtin.command: >-
-    {{ minikube_bin }} kubectl -p {{ minikube_profile }} --
-    -n {{ traefik_namespace }} get svc {{ access_traefik_service }}
-    -o jsonpath={.status.loadBalancer.ingress[0].ip}
-  register: access_lb_ip
-  until: access_lb_ip.stdout | length > 0
-  retries: 30
-  delay: 5
-  failed_when: false
-  changed_when: false
-  check_mode: false
+- name: Attendre que Traefik réponde sur 127.0.0.1:443
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: 443
+    timeout: 120
 
-- name: Écrire les noms d'hôtes Traefik dans /etc/hosts
+- name: Écrire les noms d'hôtes Traefik dans /etc/hosts (127.0.0.1)
   ansible.builtin.blockinfile:
     path: /etc/hosts
     marker: "# {mark} devzone traefik"
-    block: "{{ traefik_hosts | map('regex_replace', '^', access_lb_ip.stdout ~ ' ') | join('\n') }}"
+    block: "{{ traefik_hosts | map('regex_replace', '^', '127.0.0.1 ') | join('\n') }}"
   become: true
-  when: access_lb_ip.stdout | length > 0
 
 - name: Lire le certificat de la CA locale dans le cluster
   kubernetes.core.k8s_info:

@@ -1,5 +1,5 @@
 ---
-- name: Recharger le tunnel minikube
+- name: Recharger le port-forward Traefik
   ansible.builtin.command: "launchctl {{ item }}"
   loop:
     - "bootout system/{{ access_tunnel_label }}"

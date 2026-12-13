@@ -18,7 +18,7 @@ ansible/
 │   └── group_vars/
 │       └── devmac.yml       # variables du groupe devmac (seule source de valeurs)
 └── roles/
-    ├── minikube/            # installe minikube + vfkit, démarre le cluster
+    ├── minikube/            # installe minikube + qemu, démarre le cluster
     ├── argocd/              # installe Argo CD (chart épinglé)
     ├── gitops/              # secret de dépôt (clé de déploiement) + racine
     └── gitlab_runner/       # runner GitLab borné (non branché)
@@ -29,8 +29,8 @@ ansible/
 - macOS avec virtualisation disponible (`sysctl kern.hv_support` = 1).
 - Homebrew, Helm, `ansible-lint`.
 - Collections : `ansible-galaxy collection install -r requirements.yml`.
-- Autoriser le terminal dans *Réglages Système → Confidentialité et sécurité → Réseau local*
-  (une fois ; macOS ne se configure pas en code).
+- Aucune permission « Réseau local » n'est nécessaire : le driver qemu en réseau `builtin`
+  passe uniquement par `127.0.0.1`.
 
 ## Commandes
 
@@ -59,8 +59,8 @@ Depuis le Terminal (pas depuis un agent) :
 bash scripts/initialiser.sh
 ```
 
-Il crée la clé de déploiement si elle manque, l'ajoute à GitHub, demande la confirmation
-du réseau local, recrée la VM, installe Argo CD et applique la racine GitOps.
+Il crée la clé de déploiement si elle manque, l'ajoute à GitHub, propose une réinitialisation
+complète (confirmation « oui »), installe le poste complet (`site.yml`) et applique la racine GitOps.
 
 ### Vérifier avant d'appliquer
 
@@ -95,14 +95,14 @@ minikube kubectl -p devzone -- get applications -n argocd
 
 | Élément | État |
 |---|---|
-| Rôle `minikube` (VM vfkit, profil `devzone`, 16 Go, 100 Go) | écrit, validé, cluster à créer depuis le Terminal |
+| Rôle `minikube` (VM qemu réseau builtin, profil `devzone`, 16 Go, 100 Go) | écrit, validé, cluster à créer depuis le Terminal |
 | Rôle `argocd` (chart 10.20.9, surveille `argocd` et `devzone-argocd`) | écrit, validé, non appliqué |
 | Rôle `gitops` (secret de dépôt par clé de déploiement, racine app of apps) | écrit, lancé par `gitops.yml` |
 | Rôle `gitlab_runner` (executor Kubernetes, quota, `privileged: false`) | écrit, **non branché** : GitLab n'existe pas encore |
 | Script `scripts/initialiser.sh` | écrit, à lancer depuis le Terminal |
 | Devcontainer Linux (Feature `minikube-local`) | écrit dans le dépôt `devcontainer-minikube`, **build non validé** |
 
-Les rôles `minikube` et `argocd` supposent **macOS** (vfkit, Homebrew, `sysctl`). Pour un
+Les rôles `minikube` et `argocd` supposent **macOS** (qemu via Homebrew, `sysctl`). Pour un
 devcontainer Ubuntu, ils devront être adaptés : c'est la prochaine étape.
 
 ## Dépôts liés
@@ -124,16 +124,14 @@ devcontainer Ubuntu, ils devront être adaptés : c'est la prochaine étape.
 
 ## Premier lancement (macOS)
 
-1. Autoriser le terminal dans *Réglages Système → Confidentialité et sécurité → Réseau local*.
-2. `ansible-playbook site.yml --tags minikube` : crée la VM.
-3. `ansible-playbook site.yml --tags argocd` : installe Argo CD.
-4. Exporter la clé de déploiement, puis `ansible-playbook gitops.yml`.
+1. `ansible-playbook site.yml` : garde-fou sudo, VM, Traefik, TLS, accès navigateur, Argo CD.
+2. Exporter la clé de déploiement, puis `ansible-playbook gitops.yml`.
 
 Ou tout en une fois : `bash scripts/initialiser.sh`.
 
 ## Prochaines étapes
 
-- Adapter les rôles `minikube` et `argocd` pour Linux (driver `docker`, sans vfkit ni Homebrew).
+- Adapter les rôles `minikube` et `argocd` pour Linux (driver `docker`, sans Homebrew).
 - Épingler la version Ubuntu du devcontainer, puis valider le build de la Feature.
 - Brancher `gitlab_runner` une fois GitLab installé, et choisir le mode d'authentification du runner.
 
@@ -152,27 +150,18 @@ kubectl get pods -A                                 # après update-context
 
 ## Dépannage
 
-### La VM démarre mais minikube n'arrive pas à se connecter en SSH
+### minikube start échoue
 
-Symptôme dans le log : `ssh: unable to authenticate, attempted methods [none publickey]`, ou
-`no route to host` sur le port 22.
-
-1. **Réseau local** : vérifier que le terminal est autorisé dans *Réglages Système →
-   Confidentialité et sécurité → Réseau local*. Test : `arp -an | grep 192.168.64` doit lister
-   l'adresse de la VM.
-2. **Clé SSH** : un dossier de machine laissé par un essai précédent peut contenir une clé qui ne
-   correspond plus à la VM. Supprimer le profil régénère la clé :
+1. **Pourquoi plus de vfkit** : avec vfkit, minikube joignait la VM par `192.168.64.x`. macOS bloquait
+   cette connexion (`no route to host`) tant que l'application qui lance le run n'avait pas la
+   permission « Réseau local », qu'aucun script ne peut accorder. Le driver qemu en réseau `builtin`
+   passe par `127.0.0.1` et n'a pas besoin de cette permission.
+2. **VM à moitié créée** : la supprimer avant de relancer :
    ```bash
    minikube delete -p devzone
-   ansible-playbook site.yml --tags minikube
+   ansible-playbook site.yml
    ```
-3. **Anciens profils** : `minikube profile list` ; un profil `dev` d'un essai précédent consomme
-   encore de la mémoire. Le supprimer avec `minikube delete -p dev` si tu ne l'utilises plus.
-
-### `no route to host` alors que le réseau local est autorisé
-
-Le binaire qui se connecte n'est pas forcément celui qui a reçu l'autorisation. Relancer le run
-depuis le Terminal, et vérifier avec `ssh` (binaire Apple) puis avec `minikube`.
+3. **Journal détaillé** : `minikube logs -p devzone` ou `~/.minikube/logs/lastStart.txt`.
 
 ## Télémétrie du cluster
 
@@ -183,17 +172,19 @@ ansible-playbook status.yml
 Affiche l'état de la VM, les nœuds, le nombre de pods, ceux qui ne sont ni `Running` ni
 `Completed`, et la charge des nœuds (via metrics-server, activé par le rôle).
 
-Outils installés par le rôle (Homebrew) : `minikube`, `vfkit`, `kubernetes-cli` (kubectl),
+Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli` (kubectl),
 `helm`, `k9s`. Pour l'interface : `k9s` dans le Terminal, une fois le contexte disponible.
 
 ## Traefik et accès depuis le navigateur
 
-- Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `LoadBalancer`, classe d'ingress par défaut,
+- Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `ClusterIP`, classe d'ingress par défaut,
   dashboard sur `traefik.localhost`.
 - Rôle `access` (macOS, droits root) :
-  - installe un LaunchDaemon `dev.devzone.minikube-tunnel` qui garde `minikube tunnel -p devzone` actif,
-    démarre au boot et redémarre s'il tombe (journal : `/var/log/devzone-minikube-tunnel.log`) ;
-  - lit l'IP du LoadBalancer Traefik et l'écrit dans `/etc/hosts`, dans un bloc géré
+  - installe un LaunchDaemon `dev.devzone.traefik-forward` qui garde
+    `kubectl port-forward svc/traefik` actif sur `127.0.0.1:80` et `127.0.0.1:443`, démarre au boot et
+    redémarre s'il tombe (journal : `/var/log/devzone-traefik-forward.log`) ;
+  - attend que Traefik réponde sur `127.0.0.1:443` ;
+  - écrit les noms de `traefik_hosts` vers `127.0.0.1` dans `/etc/hosts`, dans un bloc géré
     (`# BEGIN/END devzone traefik`).
 
 ```bash
@@ -206,8 +197,8 @@ ou un `IngressRoute`.
 
 Limites :
 - le dashboard n'a pas d'authentification ; il ne doit rester accessible que sur la machine locale ;
-- si l'IP du LoadBalancer change (recréation de Traefik), relancer le tag `access` ;
-- sans cluster démarré, le rôle `access` attend l'IP pendant environ 2,5 minutes puis n'écrit rien.
+- le port-forward s'appuie sur le cluster : sans cluster démarré, le rôle `access` échoue au bout de
+  2 minutes d'attente sur `127.0.0.1:443`.
 
 ## TLS local (HTTPS partout)
 
@@ -235,15 +226,15 @@ Tout ce que le code crée hors du cluster est listé ici, avec sa suppression :
 | Élément | Créé par | Retiré par `reset.yml` |
 |---|---|---|
 | VM et cluster `devzone` (Traefik, cert-manager, secrets) | `minikube` | oui (`minikube delete`) |
-| LaunchDaemon `dev.devzone.minikube-tunnel` | `access` | oui |
+| LaunchDaemon `dev.devzone.traefik-forward` | `access` | oui |
 | Bloc `# BEGIN devzone traefik` dans `/etc/hosts` | `access` | oui |
 | CA `devzone local CA` dans le Trousseau système | `access` | oui |
-| `~/.devzone/local-ca.pem` et journal du tunnel | `access` | oui |
-| Formules Homebrew (`minikube`, `vfkit`, `helm`, `k9s`, `kubernetes-cli`) | `minikube` | non (volontairement) |
+| `~/.devzone/local-ca.pem` et journal du port-forward | `access` | oui |
+| Formules Homebrew (`minikube`, `qemu`, `helm`, `k9s`, `kubernetes-cli`) | `minikube` | non (volontairement) |
 
 À l'installation, chaque tâche vérifie l'état avant d'agir : le fichier est réécrit seulement s'il
 change, le bloc `/etc/hosts` est remplacé, et la CA n'est ajoutée au Trousseau que si elle est absente.
-Le tunnel n'est rechargé que si son LaunchDaemon a changé.
+Le port-forward n'est rechargé que si son LaunchDaemon a changé.
 
 Désinstallation complète (demande une confirmation dans `initialiser.sh`, droits root requis) :
 

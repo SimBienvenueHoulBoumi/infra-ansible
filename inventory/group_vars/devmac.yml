@@ -8,16 +8,21 @@ homebrew_bin_dir: /opt/homebrew/bin
 # Formules Homebrew à installer pour le rôle minikube
 minikube_brew_formulas:
   - minikube
-  - vfkit
+  - qemu
   - kubernetes-cli
   - helm
   - k9s
 
 minikube_bin: "{{ homebrew_bin_dir }}/minikube"
+kubectl_bin: "{{ homebrew_bin_dir }}/kubectl"
 
 # Cluster minikube
 minikube_profile: devzone
-minikube_driver: vfkit
+# Driver qemu en réseau interne (builtin) : minikube joint la VM par 127.0.0.1, que la
+# permission « Réseau local » de macOS ne filtre pas (vfkit passait par 192.168.64.x et bloquait).
+# Limite : pas de minikube tunnel ni d'IP LoadBalancer ; l'accès passe par un port-forward (rôle access).
+minikube_driver: qemu
+minikube_network: builtin
 minikube_cpus: 4
 minikube_memory_mb: 16384
 minikube_disk_size: 100g
@@ -81,9 +86,9 @@ traefik_release_name: traefik
 traefik_namespace: traefik
 traefik_dashboard_host: traefik.localhost
 
-# Accès depuis le navigateur : tunnel minikube (LaunchDaemon) et entrées /etc/hosts
-access_tunnel_label: dev.devzone.minikube-tunnel
-access_tunnel_log: /var/log/devzone-minikube-tunnel.log
+# Accès depuis le navigateur : port-forward Traefik sur 127.0.0.1 (LaunchDaemon) et entrées /etc/hosts
+access_tunnel_label: dev.devzone.traefik-forward
+access_tunnel_log: /var/log/devzone-traefik-forward.log
 access_traefik_service: traefik
 traefik_hosts:
   - "{{ traefik_dashboard_host }}"
