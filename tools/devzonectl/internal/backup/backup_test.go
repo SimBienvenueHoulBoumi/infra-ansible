@@ -290,3 +290,23 @@ func TestSauvegardeEchoueSiLeSecretManque(t *testing.T) {
 		t.Fatal("aucun dump ne doit être écrit sans ses secrets")
 	}
 }
+
+func TestRestaurationFusionneeSansControleDeVolumeVide(t *testing.T) {
+	archive := targz(t, "blob")
+	k := &fakeKube{answers: map[string]string{"tar": archive, "find": "./fichier-de-demarrage"}}
+	r, _ := runner(t, k)
+	if _, err := r.BackupVolume(context.Background(), vol); err != nil {
+		t.Fatal(err)
+	}
+	k.calls = nil
+	done, err := r.RestoreVolumeMerge(context.Background(), vol)
+	if err != nil || !done {
+		t.Fatalf("restauration fusionnée attendue : %v %v", done, err)
+	}
+	if len(k.calls) != 1 || !strings.HasPrefix(k.calls[0], "sh -c ") || !strings.HasSuffix(k.calls[0], "devzone-restore /data") {
+		t.Fatalf("un seul appel au script de fusion attendu (sans contrôle du volume vide) : %v", k.calls)
+	}
+	if k.stdin != archive {
+		t.Fatalf("l'archive doit être envoyée sur l'entrée standard : %q", k.stdin)
+	}
+}

@@ -126,7 +126,12 @@
         enabled: true
 
 - name: Restaurer les images du registre si le volume est vide et sauvegardé
-  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files harbor-registry"
+  # Base restaurée à l'instant : ses fichiers doivent l'être aussi, même si l'application a déjà écrit ses
+  # fichiers de démarrage (--merge : sans exiger un volume vide, sans rien écraser). Sinon la base référencerait
+  # des fichiers absents (constaté sur Nexus : BLOB DATA LOSS).
+  ansible.builtin.command: >-
+    {{ devzonectl_bin }} -config {{ devzonectl_config }} restore files harbor-registry
+    {{ '--merge' if harbor_restore_db is changed else '' }}
   register: harbor_restore_files
   changed_when: harbor_restore_files.stdout == 'restauré'
 

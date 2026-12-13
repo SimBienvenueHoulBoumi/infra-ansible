@@ -46,7 +46,7 @@ func TestNexusSignaleDeMauvaisIdentifiants(t *testing.T) {
 	srv := fauxNexus(t, http.StatusForbidden)
 	defer srv.Close()
 	f, _ := (&Nexus{Client: srv.Client(), URL: srv.URL, User: "ci", Password: "faux"}).Run(context.Background())
-	if len(f) != 5 {
-		t.Fatalf("5 écarts attendus avec de mauvais identifiants, obtenu %d", len(f))
+	if len(f) != 6 {
+		t.Fatalf("6 écarts attendus avec de mauvais identifiants, obtenu %d", len(f))
 	}
 }

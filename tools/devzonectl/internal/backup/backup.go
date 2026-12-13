@@ -234,6 +234,30 @@ func (r *Runner) RestoreDatabase(ctx context.Context, d config.Database) (bool, 
 // Dates et propriétaires de l'archive ne sont pas réappliqués (-m, --no-same-owner) : le conteneur n'est pas
 // propriétaire de la racine du volume, et c'est le volume cible qui fait foi.
 func (r *Runner) RestoreVolume(ctx context.Context, v config.Volume) (bool, error) {
+	return r.restoreVolume(ctx, v, false)
+}
+
+// mergeScript extrait l'archive (entrée standard) dans un dossier de transit du volume, puis n'y prend que les
+// fichiers absents du volume : rien d'existant n'est écrasé. POSIX (sh, find, mkdir, mv) : identique avec GNU tar
+// et toybox, dont les options « ne pas écraser » diffèrent ou échouent.
+const mergeScript = `set -e
+dest="$1"; stage="$dest/.devzone-restore"
+rm -rf "$stage"; mkdir -p "$stage"
+tar xzf - -C "$stage" -m --no-same-owner
+cd "$stage"
+find . -type f | while IFS= read -r f; do
+  if [ ! -e "$dest/$f" ]; then mkdir -p "$dest/$(dirname "$f")"; mv "$f" "$dest/$f"; fi
+done
+cd "$dest"; rm -rf "$stage"`
+
+// RestoreVolumeMerge restaure la dernière archive même si le volume contient déjà des fichiers, sans en écraser
+// aucun. Pour un volume lié à une base qui vient d'être restaurée : l'application a pu écrire ses fichiers de
+// démarrage avant la restauration, et la règle « volume vide » laisserait la base référencer des fichiers absents.
+func (r *Runner) RestoreVolumeMerge(ctx context.Context, v config.Volume) (bool, error) {
+	return r.restoreVolume(ctx, v, true)
+}
+
+func (r *Runner) restoreVolume(ctx context.Context, v config.Volume, merge bool) (bool, error) {
 	archive, ok := Latest(filepath.Join(r.Dir, v.Name), archiveExt)
 	if !ok {
 		return false, nil
@@ -246,18 +270,27 @@ func (r *Runner) RestoreVolume(ctx context.Context, v config.Volume) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	var out bytes.Buffer
-	if err := r.Kube.Exec(ctx, v.Namespace, pod, v.Container, []string{"find", v.Path, "-type", "f"}, nil, &out); err != nil {
-		return false, err
-	}
-	if strings.TrimSpace(out.String()) != "" {
-		return false, nil
+	if !merge {
+		var out bytes.Buffer
+		if err := r.Kube.Exec(ctx, v.Namespace, pod, v.Container, []string{"find", v.Path, "-type", "f"}, nil, &out); err != nil {
+			return false, err
+		}
+		if strings.TrimSpace(out.String()) != "" {
+			return false, nil
+		}
 	}
 	f, err := os.Open(archive)
 	if err != nil {
 		return false, err
 	}
 	defer f.Close()
+	if merge {
+		if err := r.Kube.Exec(ctx, v.Namespace, pod, v.Container, []string{"sh", "-c", mergeScript, "devzone-restore", v.Path},
+			f, &bytes.Buffer{}); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
 	if err := r.Kube.Exec(ctx, v.Namespace, pod, v.Container, []string{"tar", "xzf", "-", "-C", v.Path, "-m", "--no-same-owner"}, f, &bytes.Buffer{}); err != nil {
 		return false, err
 	}

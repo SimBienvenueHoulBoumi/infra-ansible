@@ -31,8 +31,12 @@ func (n *Nexus) Run(ctx context.Context) ([]string, error) {
 		{"image tirée par docker-group", http.MethodGet, "/v2/docker-group/library/alpine/manifests/latest", nil,
 			"application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json", []int{200}},
 		{"lecture par maven-group", http.MethodGet, "/repository/maven-group/junit/junit/4.13.2/junit-4.13.2.pom", nil, "", []int{200}},
-		// Écriture unique : 400 si l'artefact existe déjà (publié par un passage précédent), ce qui prouve aussi le droit.
-		{"publication dans maven-hosted", http.MethodPut, artifact, []byte("verify"), "", []int{201, 400}},
+		// Écriture unique : 409 (Conflict, Nexus 3.99) si l'artefact existe déjà (publié par un passage précédent),
+		// ce qui prouve aussi le droit d'écriture.
+		{"publication dans maven-hosted", http.MethodPut, artifact, []byte("verify"), "", []int{201, 409}},
+		// Relecture : la base et le stockage des blobs sont cohérents (après une restauration, une base qui
+		// référence un blob absent répond 500 : « BLOB DATA LOSS »).
+		{"relecture de l'artefact publié", http.MethodGet, artifact, nil, "", []int{200}},
 		{"suppression refusée", http.MethodDelete, artifact, nil, "", []int{403}},
 	}
 	var failures []string
