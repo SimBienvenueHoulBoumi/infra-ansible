@@ -337,6 +337,8 @@ verify_sso_protected:
 gitlab_namespace: gitlab
 gitlab_host: "gitlab.{{ devzone_domain }}"
 gitlab_image: gitlab/gitlab-ce:19.6.3-ce.0
+# Conteneur d'initialisation (copie de la CA locale dans le volume de configuration)
+gitlab_init_image: "{{ cluster_dns_node_image }}"
 gitlab_config_storage: 1Gi
 gitlab_data_storage: 40Gi
 gitlab_db_storage: 10Gi
