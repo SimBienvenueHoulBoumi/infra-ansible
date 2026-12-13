@@ -1,5 +1,5 @@
 ---
-# Portail Homepage (https://localhost) : liste automatiquement les applications exposées.
+# Portail Homepage (https://devzone.localhost) : liste automatiquement les applications exposées.
 # 1. Règle Kyverno : tout nouvel Ingress / IngressRoute reçoit gethomepage.dev/enabled et un groupe
 #    égal à son namespace, sauf s'il porte déjà l'annotation (choix explicite respecté).
 # 2. Homepage lit les Ingress et IngressRoute du cluster (droits en lecture seule).

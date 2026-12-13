@@ -5,6 +5,11 @@
 # Homebrew : /opt/homebrew/bin sur Apple Silicon, /usr/local/bin sur Intel
 homebrew_bin_dir: /opt/homebrew/bin
 
+# Domaine de base de toutes les URL du poste. Un niveau sous .localhost est obligatoire :
+# macOS et les navigateurs refusent un certificat joker placé directement sous un TLD (*.localhost).
+# Une application s'expose sur <app>.devzone.localhost pour être couverte par le certificat.
+devzone_domain: devzone.localhost
+
 # Formules Homebrew à installer pour le rôle minikube
 minikube_brew_formulas:
   - minikube
@@ -74,7 +79,7 @@ gitlab_runner_quota_memory_limits: "6Gi"
 # les Applications générées par devzone, qu'on ne modifie pas à la main.
 argocd_app_namespaces: "argocd,devzone-argocd"
 # Interface Argo CD exposée par Traefik (HTTPS terminé par Traefik)
-argocd_host: argocd.localhost
+argocd_host: "argocd.{{ devzone_domain }}"
 
 # Racine GitOps (rôle gitops, non branché tant que le dépôt n'est pas choisi)
 # Dépôt GitOps privé : clé de déploiement en lecture seule (fournie par GITOPS_DEPLOY_KEY)
@@ -90,13 +95,14 @@ traefik_chart_repo_url: https://traefik.github.io/charts
 traefik_chart_version: "43.2.0"
 traefik_release_name: traefik
 traefik_namespace: traefik
-traefik_dashboard_host: traefik.localhost
+traefik_dashboard_host: "traefik.{{ devzone_domain }}"
 
 # Accès depuis le navigateur : port-forward Traefik sur 127.0.0.1 (LaunchDaemon) et entrées /etc/hosts
 access_tunnel_label: dev.devzone.traefik-forward
 access_tunnel_log: /var/log/devzone-traefik-forward.log
 access_traefik_service: traefik
 traefik_hosts:
+  - "{{ portal_host }}"
   - "{{ traefik_dashboard_host }}"
   - "{{ argocd_host }}"
 
@@ -106,10 +112,10 @@ certs_chart_repo_url: https://charts.jetstack.io
 certs_chart_version: "v1.21.3"
 certs_namespace: cert-manager
 certs_ca_secret: local-root-ca
-certs_wildcard_secret: wildcard-localhost-tls
+certs_wildcard_secret: wildcard-devzone-tls
 certs_domains:
-  - "*.localhost"
-  - localhost
+  - "*.{{ devzone_domain }}"
+  - "{{ devzone_domain }}"
 certs_ca_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/local-ca.pem"
 
 # Politiques du cluster (Kyverno) : seuls les Service ClusterIP sont admis, l'exposition passe par Traefik
@@ -123,4 +129,4 @@ portal_chart_repo_name: devzone-homepage
 portal_chart_repo_url: https://jameswynn.github.io/helm-charts
 portal_chart_version: "2.1.0"
 portal_namespace: homepage
-portal_host: localhost
+portal_host: "{{ devzone_domain }}"

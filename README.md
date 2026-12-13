@@ -178,7 +178,7 @@ Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli`
 ## Traefik et accès depuis le navigateur
 
 - Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `ClusterIP`, classe d'ingress par défaut,
-  dashboard sur `traefik.localhost`, journal d'accès actif (une ligne par requête, en-têtes exclus) :
+  dashboard sur `traefik.devzone.localhost`, journal d'accès actif (une ligne par requête, en-têtes exclus) :
   `kubectl --context devzone -n traefik logs deploy/traefik -f`.
 - Rôle `access` (macOS, droits root) :
   - installe un LaunchDaemon `dev.devzone.traefik-forward` qui garde
@@ -206,7 +206,7 @@ Limites :
 - Rôle `policies` : Kyverno (chart épinglé 3.10.0) et la `ValidatingPolicy` `restrict-service-types`
   (format CEL, seul accepté par Kyverno 1.20), en mode `Deny` : un `Service` de type `NodePort` ou `LoadBalancer` est refusé à la création (hors
   `kube-system` et `kyverno`). Une application s'expose par un `Ingress` (classe `traefik`) ou un `IngressRoute`.
-- Argo CD est exposé ainsi : `https://argocd.localhost` (Ingress Traefik, HTTPS terminé par Traefik,
+- Argo CD est exposé ainsi : `https://argocd.devzone.localhost` (Ingress Traefik, HTTPS terminé par Traefik,
   `server.insecure: true` côté Argo CD).
 - Le trafic interne (une application qui appelle un `Service` du cluster) ne passe pas par Traefik : c'est voulu.
 
@@ -218,7 +218,7 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 
 ## Portail des services (Homepage)
 
-- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://localhost`. Il liste les applications
+- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://devzone.localhost`. Il liste les applications
   exposées par un `Ingress` ou un `IngressRoute`, avec un lien cliquable vers chacune.
 - **Automatique** : une règle Kyverno (`MutatingPolicy` `homepage-auto-discovery`) ajoute
   `gethomepage.dev/enabled: "true"` à tout nouvel `Ingress` / `IngressRoute`, avec le namespace comme
@@ -236,8 +236,12 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 
 ## TLS local (HTTPS partout)
 
+Toutes les URL sont sous `devzone.localhost` (variable `devzone_domain`). Un certificat joker
+`*.localhost` est refusé par macOS et les navigateurs (joker directement sous un TLD) : une application
+doit donc s'exposer sur `<app>.devzone.localhost` pour être couverte par le certificat.
+
 - Rôle `certs` : cert-manager (chart épinglé v1.21.3, CRD inclus), une autorité de certification locale
-  (`devzone local CA`), et un certificat wildcard pour `*.localhost` et `localhost`, servi par Traefik
+  (`devzone local CA`), et un certificat wildcard pour `*.devzone.localhost` et `devzone.localhost`, servi par Traefik
   comme certificat par défaut (`TLSStore`).
 - Traefik redirige `http://` vers `https://` (301).
 - Rôle `access` : copie la CA dans `~/.devzone/local-ca.pem` et l'ajoute au Trousseau système

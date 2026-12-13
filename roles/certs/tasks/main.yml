@@ -68,7 +68,7 @@
       apiVersion: cert-manager.io/v1
       kind: Certificate
       metadata:
-        name: wildcard-localhost
+        name: wildcard-devzone
         namespace: traefik
       spec:
         secretName: "{{ certs_wildcard_secret }}"
@@ -76,6 +76,24 @@
         issuerRef:
           name: devzone-local-ca
           kind: ClusterIssuer
+
+- name: Retirer l'ancien certificat *.localhost (refusé par macOS, remplacé par devzone_domain)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: cert-manager.io/v1
+    kind: Certificate
+    namespace: traefik
+    name: wildcard-localhost
+
+- name: Retirer le secret de l'ancien certificat
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    api_version: v1
+    kind: Secret
+    namespace: traefik
+    name: wildcard-localhost-tls
 
 - name: Faire de ce certificat le certificat par défaut de Traefik
   kubernetes.core.k8s:
