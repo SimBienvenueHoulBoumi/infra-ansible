@@ -25,3 +25,10 @@
           enabled: true
           ingressClassName: traefik
           hostname: "{{ argocd_host }}"
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Argo CD
+            gethomepage.dev/group: Plateforme
+            gethomepage.dev/icon: argo-cd.png
+            gethomepage.dev/description: Déploiements GitOps
+            gethomepage.dev/href: "https://{{ argocd_host }}"

@@ -117,3 +117,10 @@ policies_chart_repo_name: devzone-kyverno
 policies_chart_repo_url: https://kyverno.github.io/kyverno/
 policies_chart_version: "3.10.0"
 policies_namespace: kyverno
+
+# Portail Homepage : liste automatiquement les applications exposées (Ingress, IngressRoute)
+portal_chart_repo_name: devzone-homepage
+portal_chart_repo_url: https://jameswynn.github.io/helm-charts
+portal_chart_version: "2.1.0"
+portal_namespace: homepage
+portal_host: localhost

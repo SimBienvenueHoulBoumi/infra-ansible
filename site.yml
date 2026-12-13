@@ -13,6 +13,8 @@
       tags: [certs]
     - role: policies
       tags: [policies]
+    - role: portal
+      tags: [portal]
     - role: access
       tags: [access]
     - role: argocd

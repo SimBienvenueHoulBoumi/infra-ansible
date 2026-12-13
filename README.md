@@ -216,6 +216,21 @@ kubectl --context devzone get validatingpolicy restrict-service-types
 kubectl --context devzone create service nodeport test --tcp=80   # doit être refusé
 ```
 
+## Portail des services (Homepage)
+
+- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://localhost`. Il liste les applications
+  exposées par un `Ingress` ou un `IngressRoute`, avec un lien cliquable vers chacune.
+- **Automatique** : une règle Kyverno (`MutatingPolicy` `homepage-auto-discovery`) ajoute
+  `gethomepage.dev/enabled: "true"` à tout nouvel `Ingress` / `IngressRoute`, avec le namespace comme
+  groupe. Une application déployée (par Argo CD ou à la main) apparaît d'elle-même, sans configuration.
+- Pour un nom, une icône ou une description propres, l'application peut porter ses propres annotations
+  `gethomepage.dev/*` : la règle ne touche pas une ressource déjà annotée. Pour la masquer :
+  `gethomepage.dev/enabled: "false"`.
+- Argo CD et le dashboard Traefik sont annotés explicitement (groupe « Plateforme »).
+- Droits de Homepage : lecture seule (`get`, `list`) sur les Ingress, IngressRoute, pods et nœuds.
+- Limites : la mutation s'applique à la création ou à la mise à jour d'une route ; les icônes sont
+  chargées par le navigateur depuis Internet.
+
 ## TLS local (HTTPS partout)
 
 - Rôle `certs` : cert-manager (chart épinglé v1.21.3, CRD inclus), une autorité de certification locale

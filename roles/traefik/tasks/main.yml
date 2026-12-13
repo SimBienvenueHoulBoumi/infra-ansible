@@ -42,6 +42,13 @@
           matchRule: "Host(`{{ traefik_dashboard_host }}`)"
           middlewares:
             - name: dashboard-root
+          annotations:
+            gethomepage.dev/enabled: "true"
+            gethomepage.dev/name: Traefik
+            gethomepage.dev/group: Plateforme
+            gethomepage.dev/icon: traefik.png
+            gethomepage.dev/description: Routage et HTTPS
+            gethomepage.dev/href: "https://{{ traefik_dashboard_host }}/dashboard/"
 
 - name: Rediriger la racine du dashboard vers /dashboard/
   kubernetes.core.k8s:
