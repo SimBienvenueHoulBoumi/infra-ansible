@@ -79,12 +79,13 @@
               - CREATE EXTENSION IF NOT EXISTS pg_trgm
               - CREATE EXTENSION IF NOT EXISTS btree_gist
 
-- name: Déployer GitLab (service, StatefulSet, Ingress) et attendre qu'il soit prêt
+- name: Déployer GitLab (service, StatefulSet, Ingress)
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
-    wait: true
-    wait_timeout: 1500
     definition: "{{ item }}"
+    # StatefulSet remplacé entièrement : une mise à jour par fusion garde les entrées de liste retirées de la
+    # définition (un ancien volumeMount en lecture seule y a survécu). Pas pour le Service (clusterIP immuable).
+    force: "{{ item.kind == 'StatefulSet' }}"
   loop:
     - apiVersion: v1
       kind: Service
@@ -111,6 +112,22 @@
           metadata:
             labels: { app.kubernetes.io/name: gitlab }
           spec:
+            # La CA locale est recopiée dans le volume config (inscriptible) : à chaque reconfigure, Omnibus déplace
+            # les fichiers de /etc/gitlab/trusted-certs vers /opt/gitlab/embedded/ssl/certs et les remplace par
+            # des liens ; un fichier monté en lecture seule (ConfigMap) le fait échouer (EROFS, plantage en boucle).
+            initContainers:
+              - name: trusted-certs
+                image: "{{ gitlab_init_image }}"
+                command:
+                  - sh
+                  - -c
+                  - >-
+                    mkdir -p /etc/gitlab/trusted-certs &&
+                    rm -f /etc/gitlab/trusted-certs/devzone-ca.crt &&
+                    cp /ca/devzone-ca.crt /etc/gitlab/trusted-certs/devzone-ca.crt
+                volumeMounts:
+                  - { name: config, mountPath: /etc/gitlab }
+                  - { name: devzone-ca, mountPath: /ca, readOnly: true }
             containers:
               # L'image Omnibus démarre en root (elle répartit ensuite ses services entre utilisateurs dédiés).
               - name: gitlab
@@ -141,7 +158,6 @@
                   - { name: data, mountPath: /var/opt/gitlab }
                   - { name: logs, mountPath: /var/log/gitlab }
                   - { name: shm, mountPath: /dev/shm }
-                  - { name: devzone-ca, mountPath: /etc/gitlab/trusted-certs/devzone-ca.crt, subPath: devzone-ca.crt }
             volumes:
               - { name: logs, emptyDir: {}}
               - { name: shm, emptyDir: { medium: Memory, sizeLimit: 256Mi } }
@@ -182,6 +198,47 @@
                     service: { name: gitlab, port: { name: http } }
   loop_control:
     label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+- name: Lire la révision cible du StatefulSet et l'état du pod GitLab
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: "{{ item.kind }}"
+    namespace: "{{ gitlab_namespace }}"
+    name: "{{ item.name }}"
+  loop:
+    - { kind: StatefulSet, name: gitlab }
+    - { kind: Pod, name: gitlab-0 }
+  register: gitlab_rollout
+
+# Un pod de StatefulSet en échec n'est jamais remplacé par une mise à jour (« forced rollback » de Kubernetes) :
+# s'il n'est pas sur la révision cible et pas prêt, on le supprime ; le StatefulSet le recrée à jour.
+# Un pod prêt n'est jamais touché ici.
+- name: Remplacer le pod GitLab bloqué sur une ancienne révision
+  vars:
+    gitlab_sts: "{{ gitlab_rollout.results[0].resources[0] }}"
+    gitlab_pod: "{{ gitlab_rollout.results[1].resources | first }}"
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    kind: Pod
+    namespace: "{{ gitlab_namespace }}"
+    name: gitlab-0
+    # Pas d'attente de disparition : le StatefulSet recrée aussitôt gitlab-0 (même nom) ; on attend « prêt » ensuite
+    wait: false
+  when:
+    - gitlab_rollout.results[1].resources | length > 0
+    - gitlab_pod.metadata.labels['controller-revision-hash'] != gitlab_sts.status.updateRevision
+    - not (gitlab_pod.status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first == 'True')
+
+- name: Attendre que GitLab soit prêt
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Pod
+    namespace: "{{ gitlab_namespace }}"
+    name: gitlab-0
+    wait: true
+    wait_condition: { type: Ready, status: "True" }
+    wait_timeout: 1500
 
 - name: Configurer GitLab par son API
   ansible.builtin.include_tasks: configure.yml
