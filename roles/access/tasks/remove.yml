@@ -38,3 +38,12 @@
     path: "{{ access_tunnel_log }}"
     state: absent
   become: true
+
+- name: Supprimer les fichiers root de la sonde portforward
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ access_root_bin_dir }}"
+    - "{{ access_root_conf_dir }}"
+  become: true

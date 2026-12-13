@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Géré par Ansible (rôle access) : ne pas éditer à la main. -->
-<!-- Expose Traefik sur 127.0.0.1:80 et 127.0.0.1:443 (root requis pour les ports < 1024). -->
+<!-- Expose Traefik sur 127.0.0.1:80 et 127.0.0.1:443 (root requis pour les ports < 1024) par la sonde
+     portforward : elle lance kubectl port-forward, vérifie TLS et le relance s'il est cassé. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -8,17 +9,11 @@
   <string>{{ access_tunnel_label }}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>{{ kubectl_bin }}</string>
-    <string>--context</string>
-    <string>{{ minikube_profile }}</string>
-    <string>-n</string>
-    <string>{{ traefik_namespace }}</string>
-    <string>port-forward</string>
-    <string>svc/{{ access_traefik_service }}</string>
-    <string>--address</string>
-    <string>127.0.0.1</string>
-    <string>80:80</string>
-    <string>443:443</string>
+    <string>{{ access_probes_bin }}</string>
+    <string>-config</string>
+    <string>{{ access_probes_config }}</string>
+    <string>run</string>
+    <string>portforward</string>
   </array>
   <key>EnvironmentVariables</key>
   <dict>
