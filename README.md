@@ -178,7 +178,8 @@ Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli`
 ## Traefik et accès depuis le navigateur
 
 - Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `ClusterIP`, classe d'ingress par défaut,
-  dashboard sur `traefik.localhost`.
+  dashboard sur `traefik.localhost`, journal d'accès actif (une ligne par requête, en-têtes exclus) :
+  `kubectl --context devzone -n traefik logs deploy/traefik -f`.
 - Rôle `access` (macOS, droits root) :
   - installe un LaunchDaemon `dev.devzone.traefik-forward` qui garde
     `kubectl port-forward svc/traefik` actif sur `127.0.0.1:80` et `127.0.0.1:443`, démarre au boot et
