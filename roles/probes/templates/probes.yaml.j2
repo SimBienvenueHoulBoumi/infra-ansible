@@ -24,3 +24,17 @@ probes:
     maxPendingJobs: {{ load_max_pending_jobs }}
     sustained: {{ load_sustained }}
     stateDir: {{ autonomy_log_dir }}/health
+  portforward:
+    kubectl: {{ kubectl_bin }}
+    kubeconfig: {{ ansible_facts['env']['HOME'] }}/.kube/config
+    context: {{ minikube_profile }}
+    namespace: {{ traefik_namespace }}
+    service: {{ access_traefik_service }}
+    address: 127.0.0.1
+    ports: ["{{ access_forward_http_port }}:80", "{{ access_forward_https_port }}:443"]
+    checkPort: {{ access_forward_https_port }}
+    checkHost: {{ access_forward_check_host }}
+    caFile: {{ certs_ca_file }}
+    interval: {{ access_forward_interval }}
+    startGrace: {{ access_forward_start_grace }}
+    failures: {{ access_forward_failures }}

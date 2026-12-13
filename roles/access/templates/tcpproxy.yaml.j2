@@ -1,0 +1,8 @@
+# Géré par Ansible (rôle access) : configuration du relais root (sonde tcpproxy).
+# Fichier à root (0644). Le relais ne fait que relayer des connexions TCP : il n'exécute aucun programme et ne lit
+# aucun fichier de l'utilisateur. Le transfert vers Kubernetes tourne avec les droits de l'utilisateur.
+probes:
+  tcpproxy:
+    routes:
+      - {listen: "127.0.0.1:80", target: "127.0.0.1:{{ access_forward_http_port }}"}
+      - {listen: "127.0.0.1:443", target: "127.0.0.1:{{ access_forward_https_port }}"}

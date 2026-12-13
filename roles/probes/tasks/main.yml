@@ -51,6 +51,7 @@
     src: probes.yaml.j2
     dest: "{{ probes_config }}"
     mode: "0600"
+  register: probes_config_file
 
 - name: Vérifier que chaque sonde lancée par les LaunchAgents est configurée
   ansible.builtin.command: "{{ probes_bin }} -config {{ probes_config }} list"
@@ -61,3 +62,46 @@
     probes_list.rc != 0 or
     (probes_at_login + probes_periodic) | reject('in', probes_list.stdout_lines | select('search', '\tconfigurée$')
       | map('split', '\t') | map('first') | list) | list | length > 0
+
+- name: Créer les dossiers des journaux et des LaunchAgents
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ autonomy_log_dir }}"
+    - "{{ autonomy_agents_dir }}"
+
+- name: Déployer le LaunchAgent du transfert vers Traefik (sonde portforward, droits de l'utilisateur)
+  ansible.builtin.template:
+    src: portforward.plist.j2
+    dest: "{{ autonomy_agents_dir }}/{{ portforward_label }}.plist"
+    mode: "0644"
+  register: probes_portforward_plist
+
+- name: Vérifier si le LaunchAgent du transfert est chargé
+  ansible.builtin.command: "launchctl print gui/{{ ansible_facts['user_uid'] }}/{{ portforward_label }}"
+  register: probes_portforward_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Charger le LaunchAgent du transfert
+  ansible.builtin.command: >-
+    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ portforward_label }}.plist
+  when: probes_portforward_loaded.rc != 0
+  changed_when: true
+
+- name: Recharger le LaunchAgent du transfert si sa définition a changé
+  ansible.builtin.shell: >-
+    launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ portforward_label }} &&
+    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ portforward_label }}.plist
+  when: probes_portforward_loaded.rc == 0 and probes_portforward_plist.changed
+  changed_when: true
+
+- name: Relancer le transfert si le binaire ou la configuration des sondes ont changé
+  ansible.builtin.command: "launchctl kickstart -k gui/{{ ansible_facts['user_uid'] }}/{{ portforward_label }}"
+  when: >-
+    probes_portforward_loaded.rc == 0 and not probes_portforward_plist.changed and
+    (probes_config_file.changed or not probes_before.stat.exists or probes_before.stat.checksum != probes_after.stat.checksum)
+  changed_when: true

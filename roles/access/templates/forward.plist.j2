@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Géré par Ansible (rôle access) : ne pas éditer à la main. -->
-<!-- Expose Traefik sur 127.0.0.1:80 et 127.0.0.1:443 (root requis pour les ports < 1024) par la sonde
-     portforward : elle lance kubectl port-forward, vérifie TLS et le relance s'il est cassé. -->
+<!-- Relais root (sonde tcpproxy) : 127.0.0.1:80/443 vers les ports du transfert utilisateur (sonde
+     portforward, LaunchAgent). Root n'exécute ni ne lit aucun fichier de l'utilisateur. -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
@@ -11,17 +11,10 @@
   <array>
     <string>{{ access_probes_bin }}</string>
     <string>-config</string>
-    <string>{{ access_probes_config }}</string>
+    <string>{{ access_proxy_config }}</string>
     <string>run</string>
-    <string>portforward</string>
+    <string>tcpproxy</string>
   </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>HOME</key>
-    <string>{{ ansible_facts['env']['HOME'] }}</string>
-    <key>KUBECONFIG</key>
-    <string>{{ ansible_facts['env']['HOME'] }}/.kube/config</string>
-  </dict>
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>

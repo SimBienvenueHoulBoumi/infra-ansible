@@ -39,7 +39,7 @@
     state: absent
   become: true
 
-- name: Supprimer les fichiers root de la sonde portforward
+- name: Supprimer les fichiers root du relais
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
