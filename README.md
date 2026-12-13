@@ -227,6 +227,9 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
   `gethomepage.dev/*` : la règle ne touche pas une ressource déjà annotée. Pour la masquer :
   `gethomepage.dev/enabled: "false"`.
 - Argo CD et le dashboard Traefik sont annotés explicitement (groupe « Plateforme »).
+- État affiché (running, not found) : Homepage cherche les pods étiquetés
+  `app.kubernetes.io/name=<nom de la route>`. Si la route et les pods ne portent pas le même nom,
+  ajouter `gethomepage.dev/pod-selector: <sélecteur>` sur la route.
 - Droits de Homepage : lecture seule (`get`, `list`) sur les Ingress, IngressRoute, pods et nœuds.
 - Limites : la mutation s'applique à la création ou à la mise à jour d'une route ; les icônes sont
   chargées par le navigateur depuis Internet.

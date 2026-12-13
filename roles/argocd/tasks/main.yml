@@ -32,3 +32,4 @@
             gethomepage.dev/icon: argo-cd.png
             gethomepage.dev/description: Déploiements GitOps
             gethomepage.dev/href: "https://{{ argocd_host }}"
+            gethomepage.dev/pod-selector: app.kubernetes.io/name=argocd-server

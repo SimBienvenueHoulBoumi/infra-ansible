@@ -49,6 +49,8 @@
             gethomepage.dev/icon: traefik.png
             gethomepage.dev/description: Routage et HTTPS
             gethomepage.dev/href: "https://{{ traefik_dashboard_host }}/dashboard/"
+            # La route s'appelle traefik-dashboard mais le pod est étiqueté traefik : sélecteur explicite
+            gethomepage.dev/pod-selector: app.kubernetes.io/name=traefik
 
 - name: Rediriger la racine du dashboard vers /dashboard/
   kubernetes.core.k8s:
