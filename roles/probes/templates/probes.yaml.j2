@@ -4,6 +4,7 @@ probes:
   cluster:
     minikube: {{ minikube_bin }}
     profile: {{ minikube_profile }}
+    stateDir: {{ autonomy_log_dir }}/health
   reaper:
     profile: {{ minikube_profile }}
     kubeconfig: {{ probes_kubeconfig }}

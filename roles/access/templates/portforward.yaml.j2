@@ -1,0 +1,17 @@
+# Géré par Ansible (rôle access) : configuration de la sonde portforward lancée en root par le LaunchDaemon.
+# Fichier à root (0644) : un fichier modifiable par l'utilisateur ne doit pas décider de ce que root exécute.
+probes:
+  portforward:
+    kubectl: {{ kubectl_bin }}
+    kubeconfig: {{ ansible_facts['env']['HOME'] }}/.kube/config
+    context: {{ minikube_profile }}
+    namespace: {{ traefik_namespace }}
+    service: {{ access_traefik_service }}
+    address: 127.0.0.1
+    ports: ["80:80", "443:443"]
+    checkPort: 443
+    checkHost: {{ access_forward_check_host }}
+    caFile: {{ access_probes_ca }}
+    interval: {{ access_forward_interval }}
+    startGrace: {{ access_forward_start_grace }}
+    failures: {{ access_forward_failures }}

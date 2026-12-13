@@ -1,5 +1,49 @@
 ---
 # Exige les droits root (sudo) : lancer avec -K.
+- name: Créer les dossiers root de la sonde portforward
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: wheel
+    mode: "0755"
+  loop:
+    - "{{ access_root_bin_dir }}"
+    - "{{ access_root_conf_dir }}"
+  become: true
+
+- name: Installer une copie root du binaire des sondes (root n'exécute pas un fichier modifiable par l'utilisateur)
+  ansible.builtin.copy:
+    src: "{{ probes_bin }}"
+    dest: "{{ access_probes_bin }}"
+    remote_src: true
+    owner: root
+    group: wheel
+    mode: "0755"
+  become: true
+  notify: recharger tunnel
+
+- name: Installer une copie root de la CA locale (vérification TLS du transfert)
+  ansible.builtin.copy:
+    src: "{{ certs_ca_file }}"
+    dest: "{{ access_probes_ca }}"
+    remote_src: true
+    owner: root
+    group: wheel
+    mode: "0644"
+  become: true
+  notify: recharger tunnel
+
+- name: Générer la configuration root de la sonde portforward
+  ansible.builtin.template:
+    src: portforward.yaml.j2
+    dest: "{{ access_probes_config }}"
+    owner: root
+    group: wheel
+    mode: "0644"
+  become: true
+  notify: recharger tunnel
+
 - name: Déployer le LaunchDaemon du port-forward Traefik (127.0.0.1:80 et 443)
   ansible.builtin.template:
     src: forward.plist.j2
