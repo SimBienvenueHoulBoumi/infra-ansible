@@ -32,8 +32,8 @@ minikube_driver: qemu
 minikube_network: builtin
 # Calico applique les NetworkPolicy (isolation entre organisations). Choisi à la création du cluster.
 minikube_cni: calico
-minikube_cpus: 4
-minikube_memory_mb: 16384
+minikube_cpus: 8
+minikube_memory_mb: 24576
 minikube_disk_size: 100g
 minikube_kubernetes_version: v1.33.1
 minikube_container_runtime: docker

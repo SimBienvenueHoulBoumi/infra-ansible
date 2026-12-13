@@ -3,7 +3,7 @@
 Tout le poste se construit avec **une seule commande**, depuis ce répertoire :
 
 ```bash
-ansible-playbook rebuild.yml -K    # reconstruction complète depuis zéro (supprime tout, puis réinstalle)
+ansible-playbook rebuild.yml -K    # reconstruction : sauvegarde, suppression, réinstallation avec restauration
 ansible-playbook site.yml -K       # installation ou mise à jour, sans rien supprimer (idempotent)
 ```
 
@@ -16,7 +16,7 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 |---|---|
 | `sudo_guard` | compte admin exigé, mot de passe vérifié, aucune règle `NOPASSWD` |
 | `local_ca` | CA locale créée sur le Mac (`~/.devzone/ca`, persistante), installée dans la VM par minikube |
-| `minikube` | VM qemu (réseau `builtin`, 16 Go, 100 Go), CNI **Calico** (les `NetworkPolicy` s'appliquent), metrics-server, outils Homebrew |
+| `minikube` | VM qemu (réseau `builtin`, 24 Go, 8 cœurs, 100 Go), CNI **Calico** (les `NetworkPolicy` s'appliquent), metrics-server, outils Homebrew |
 | `traefik` | ingress unique, HTTP redirigé vers HTTPS, journal d'accès, dashboard |
 | `cluster_dns` | `*.devzone.localhost` résolu vers Traefik dans les pods (CoreDNS) et dans la VM (DaemonSet `/etc/hosts`) |
 | `certs` | cert-manager signe avec la CA locale, certificat `*.devzone.localhost` (réémis si la CA change) |
