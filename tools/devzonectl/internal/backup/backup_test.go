@@ -22,6 +22,8 @@ type fakeKube struct {
 	fail    map[string]bool
 	calls   []string
 	stdin   string
+	secrets map[string]map[string][]byte // secrets présents dans le cluster
+	created map[string]map[string][]byte // secrets créés par EnsureSecret
 }
 
 func (f *fakeKube) FindPod(_ context.Context, ns, sel string) (string, error) {
@@ -29,6 +31,20 @@ func (f *fakeKube) FindPod(_ context.Context, ns, sel string) (string, error) {
 }
 func (f *fakeKube) SecretValue(context.Context, string, string, string) (string, error) {
 	return "", nil
+}
+func (f *fakeKube) SecretData(_ context.Context, _, name string) (map[string][]byte, error) {
+	d, ok := f.secrets[name]
+	if !ok {
+		return nil, errors.New("secret absent")
+	}
+	return d, nil
+}
+func (f *fakeKube) EnsureSecret(_ context.Context, _, name string, data map[string][]byte) (bool, error) {
+	if f.created == nil {
+		f.created = map[string]map[string][]byte{}
+	}
+	f.created[name] = data
+	return true, nil
 }
 func (f *fakeKube) Exec(_ context.Context, _, _, _ string, cmd []string, stdin io.Reader, stdout io.Writer) error {
 	f.calls = append(f.calls, strings.Join(cmd, " "))
@@ -218,5 +234,59 @@ func TestVerifyVolumeSignaleUneArchiveIllisible(t *testing.T) {
 	k.fail = map[string]bool{"tar": true}
 	if err := r.VerifyVolume(context.Background(), vol); err == nil {
 		t.Fatal("une archive illisible doit être signalée")
+	}
+}
+
+var dbSecrets = config.Database{Namespace: "z", Cluster: "z-db", Database: "zitadel", Owner: "zitadel", Name: "zitadel-db",
+	Secrets: []string{"iam-admin-pat"}}
+
+func TestSauvegardeEtRestaurationAvecSecrets(t *testing.T) {
+	k := &fakeKube{answers: map[string]string{"pg_dump": "DONNEES", "psql": "0"},
+		secrets: map[string]map[string][]byte{"iam-admin-pat": {"pat": []byte("jeton")}}}
+	r, dir := runner(t, k)
+	dump, err := r.BackupDatabase(context.Background(), dbSecrets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := os.Stat(companion(dump))
+	if err != nil || st.Mode().Perm() != 0o600 {
+		t.Fatalf("fichier de secrets 0600 attendu à côté du dump : %v %v", st, err)
+	}
+	restored, err := r.RestoreDatabase(context.Background(), dbSecrets)
+	if err != nil || !restored {
+		t.Fatalf("restauration attendue : %v %v", restored, err)
+	}
+	if string(k.created["iam-admin-pat"]["pat"]) != "jeton" {
+		t.Fatalf("secret recréé attendu, obtenu %v", k.created)
+	}
+	_ = dir
+}
+
+func TestRestaurationRefuseUneSauvegardeSansSecrets(t *testing.T) {
+	k := &fakeKube{answers: map[string]string{"pg_dump": "DONNEES", "psql": "0"}}
+	r, _ := runner(t, k)
+	// Sauvegarde ancienne : faite sans la liste de secrets, donc sans fichier associé
+	if _, err := r.BackupDatabase(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := r.RestoreDatabase(context.Background(), dbSecrets)
+	if !errors.Is(err, ErrIncompleteBackup) || restored {
+		t.Fatalf("ErrIncompleteBackup attendu sans restauration, obtenu %v %v", restored, err)
+	}
+	for _, c := range k.calls {
+		if strings.HasPrefix(c, "pg_restore") {
+			t.Fatal("pg_restore ne doit pas être lancé")
+		}
+	}
+}
+
+func TestSauvegardeEchoueSiLeSecretManque(t *testing.T) {
+	k := &fakeKube{answers: map[string]string{"pg_dump": "DONNEES"}}
+	r, dir := runner(t, k)
+	if _, err := r.BackupDatabase(context.Background(), dbSecrets); err == nil {
+		t.Fatal("échec attendu : secret absent")
+	}
+	if _, ok := Latest(filepath.Join(dir, dbSecrets.Name), dumpExt); ok {
+		t.Fatal("aucun dump ne doit être écrit sans ses secrets")
 	}
 }

@@ -134,6 +134,11 @@ func runRestore(ctx context.Context, cfg *config.Config, kind, name string) erro
 			return fmt.Errorf("base inconnue : %s", name)
 		}
 		restored, err = r.RestoreDatabase(ctx, d)
+		if errors.Is(err, backup.ErrIncompleteBackup) {
+			// Pas d'échec : la base reste vide et l'application s'initialise à neuf.
+			fmt.Fprintf(os.Stderr, "restauration ignorée (%v) : démarrage à neuf\n", err)
+			err = nil
+		}
 	case "files":
 		v, ok := cfg.FindVolume(name)
 		if !ok {

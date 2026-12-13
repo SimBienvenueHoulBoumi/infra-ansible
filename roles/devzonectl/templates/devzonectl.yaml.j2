@@ -9,7 +9,7 @@ backup:
   keep: {{ backups_keep }}
   databases:
 {% for d in backups_databases %}
-    - {namespace: {{ d.ns }}, cluster: {{ d.cluster }}, database: {{ d.db }}, owner: {{ d.owner }}, name: {{ d.name }}}
+    - {namespace: {{ d.ns }}, cluster: {{ d.cluster }}, database: {{ d.db }}, owner: {{ d.owner }}, name: {{ d.name }}{% if d.secrets is defined %}, secrets: {{ d.secrets | to_json }}{% endif %}}
 {% endfor %}
   volumes:
 {% for v in backups_volumes %}

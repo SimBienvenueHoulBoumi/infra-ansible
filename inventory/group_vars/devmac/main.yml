@@ -284,7 +284,13 @@ backups_label: dev.devzone.backup
 backups_hour: 3
 # Bases CloudNativePG : namespace, cluster, base, propriétaire, nom du dossier de sauvegarde
 backups_databases:
-  - { ns: "{{ identity_namespace }}", cluster: zitadel-db, db: zitadel, owner: "{{ identity_db_user }}", name: zitadel-db }
+  # Jeton d'amorçage créé par Zitadel une seule fois (base vide) : sauvegardé avec la base, exigé pour la restaurer
+  - ns: "{{ identity_namespace }}"
+    cluster: zitadel-db
+    db: zitadel
+    owner: "{{ identity_db_user }}"
+    name: zitadel-db
+    secrets: [iam-admin-pat]
   - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
   - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
 # Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
