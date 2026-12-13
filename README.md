@@ -26,6 +26,7 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `argocd` | Argo CD exposé par Traefik |
 | `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
 | `sso` | connexion unique par Zitadel : oauth2-proxy, middlewares Traefik par rôle, claim `groups` |
+| `sso` | une connexion Zitadel pour tout : oauth2-proxy, rôles du projet, middlewares Traefik par rôle |
 | `harbor` | registre d'images et de charts (CloudNativePG, Trivy), connexion par Zitadel (OIDC) |
 | `nexus` | Nexus Repository CE (CloudNativePG) : dépôts Maven, npm, PyPI configurés par API, pas d'accès anonyme |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
@@ -256,6 +257,26 @@ Argo CD par Zitadel, protection du portail.
   un compte sans rôle reçoit 403 partout.
 - Limites : l'action Zitadel est propre à l'organisation plateforme (les autres organisations la recevront par
   l'opérateur) ; l'interface Nexus demande encore sa propre connexion après le SSO (Nexus CE n'a pas d'OIDC).
+
+## SSO : une connexion, accès selon les rôles
+
+- Rôle `sso` : rôles du projet Zitadel `devzone` (`portail`, `traefik-admin`, `nexus`, `argocd-lecture`,
+  `argocd-admin`), tous attribués à `admin` ; action Zitadel `groupsClaim` qui ajoute la liste `groups` au jeton ;
+  oauth2-proxy sur `https://auth.devzone.localhost`, cookie de session sur tout `.devzone.localhost`.
+- Middleware Traefik `sso-<rôle>` = connexion obligatoire (redirection vers Zitadel) puis rôle exigé (403 sinon).
+  Posé sur le portail (`portail`), le dashboard Traefik (`traefik-admin`) et l'interface Nexus (`nexus`).
+- Harbor se connecte directement à Zitadel (OIDC) : même session, pas de nouveau mot de passe.
+- Chemins des outils non soumis au SSO (ils ne savent pas ouvrir un navigateur) : `/repository` et `/service/rest`
+  de Nexus, l'API et le registre de Harbor. Ils gardent l'authentification propre de l'outil (identifiant, jeton).
+- Protéger une nouvelle application : annotation
+  `traefik.ingress.kubernetes.io/router.middlewares: traefik-sso-<rôle>@kubernetescrd` sur son `Ingress`.
+- Testé de bout en bout : une connexion `admin` ouvre portail, Traefik et Nexus ; un compte sans rôle reçoit 403.
+
+Limites actuelles :
+- l'action `groupsClaim` est rattachée à l'organisation `devzone` (les actions Zitadel sont par organisation) :
+  les utilisateurs des autres organisations n'ont pas encore de claim `groups` ;
+- Argo CD garde son compte local tant qu'il n'est pas branché sur Zitadel ;
+- Nexus (édition Community) redemande sa propre connexion dans son interface : pas de SSO natif.
 
 ## TLS local (HTTPS partout)
 
