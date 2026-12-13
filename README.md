@@ -31,8 +31,10 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `nexus` | Nexus Repository CE (CloudNativePG) : dépôts Maven, npm, PyPI configurés par API, pas d'accès anonyme |
 | `operator` | opérateur d'organisations (dépôt `devzone-org-operator`) : image construite dans minikube, compte machine Zitadel en lecture seule, déploiement |
 | `gitops` | clé de déploiement créée et enregistrée sur GitHub si besoin, racine GitOps |
+| `devzonectl` | outil Go du dépôt (`tools/devzonectl`) compilé, configuration générée depuis l'inventaire |
 | `autostart` | cluster relancé à l'ouverture de la session macOS |
 | `healthcheck` | surveillance toutes les 5 min, notification macOS en cas de panne ou de retour |
+| `backups` | sauvegarde quotidienne des 3 bases et des volumes Harbor et Nexus dans `~/DevzoneBackups` |
 
 Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
 `https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`,
@@ -233,50 +235,32 @@ Argo CD par Zitadel, protection du portail.
 
 ## Autonomie après la mise en place
 
-- **Démarrage automatique** (`autostart`) : un LaunchAgent relance le cluster à l'ouverture de la session
-  macOS. Le port-forward Traefik, la réécriture CoreDNS et `/etc/hosts` de la VM se rétablissent ensuite seuls.
-  Journal : `~/Library/Logs/devzone/cluster.log`.
-- **Surveillance** (`healthcheck`) : toutes les 5 minutes, chaque adresse est vérifiée avec la CA locale ; une
-  notification macOS signale une panne ou un retour (une seule par changement d'état).
-  Journal : `~/Library/Logs/devzone/health.log`.
-- Retirés par `reset.yml` avec le reste.
+Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`), compilé par le rôle `devzonectl` :
 
-## Connexion unique (SSO) et droits
+| Commande | Rôle |
+|---|---|
+| `devzonectl health` | vérifie chaque adresse avec la CA locale ; notification macOS seulement au changement d'état |
+| `devzonectl backup` | `pg_dump` des 3 bases CloudNativePG et archives des volumes Harbor et Nexus, écriture atomique, 7 conservées |
+| `devzonectl restore db\|files <nom>` | restaure la dernière sauvegarde **seulement** si la base ou le dossier sont vides |
+| `devzonectl verify routes\|sso\|backups\|all` | vérifications rejouables (voir `verify.yml`) |
 
-- **Une seule connexion Zitadel** ouvre tous les services, sans redemander le mot de passe : cookie
-  oauth2-proxy partagé sur tout `devzone.localhost` (`https://auth.devzone.localhost`), et réutilisation de la
-  session Zitadel par les applications OIDC (Harbor, puis Argo CD).
-- **Accès selon les rôles** du projet Zitadel `devzone` : `portail`, `traefik-admin`, `nexus`, `argocd-lecture`,
-  `argocd-admin`. Chaque route protégée porte le middleware `traefik-sso-<rôle>@kubernetescrd` :
-  sans session → redirection vers Zitadel ; connecté sans le rôle → **403**.
-- Une action Zitadel (`groupsClaim`) ajoute au jeton la liste `groups` (`<rôle>` et `<idOrganisation>:<rôle>`).
-- Les outils (Maven, npm, pip, docker) ne passent pas par le SSO : `/repository` et `/service/rest` de Nexus,
-  et Harbor, gardent leur propre authentification (identifiant, jeton).
-- Donner un accès : attribuer le rôle à l'utilisateur dans la console Zitadel (projet `devzone`).
-- Vérifié de bout en bout : un compte avec les rôles ouvre portail, Traefik et Nexus avec une seule connexion ;
-  un compte sans rôle reçoit 403 partout.
-- Limites : l'action Zitadel est propre à l'organisation plateforme (les autres organisations la recevront par
-  l'opérateur) ; l'interface Nexus demande encore sa propre connexion après le SSO (Nexus CE n'a pas d'OIDC).
+- **Démarrage automatique** (`autostart`) : LaunchAgent qui relance le cluster à l'ouverture de session.
+- **Surveillance** (`healthcheck`) : LaunchAgent toutes les 5 minutes. Journal : `~/Library/Logs/devzone/health.log`.
+- **Sauvegardes** (`backups`) : LaunchAgent à 3 h (rattrapé au réveil du Mac) vers `~/DevzoneBackups`, hors de la VM.
+  Journal : `~/Library/Logs/devzone/backup.log`. Notification macOS en cas d'échec.
+- **Restauration automatique** : après une reconstruction, `identity`, `harbor` et `nexus` restaurent leur base avant de
+  démarrer l'application, puis leurs volumes. Une base ou un dossier non vides ne sont jamais écrasés.
+- `reset.yml` retire les LaunchAgents et l'outil, mais **garde** `~/DevzoneBackups`.
 
-## SSO : une connexion, accès selon les rôles
+## Vérifications (`verify.yml`)
 
-- Rôle `sso` : rôles du projet Zitadel `devzone` (`portail`, `traefik-admin`, `nexus`, `argocd-lecture`,
-  `argocd-admin`), tous attribués à `admin` ; action Zitadel `groupsClaim` qui ajoute la liste `groups` au jeton ;
-  oauth2-proxy sur `https://auth.devzone.localhost`, cookie de session sur tout `.devzone.localhost`.
-- Middleware Traefik `sso-<rôle>` = connexion obligatoire (redirection vers Zitadel) puis rôle exigé (403 sinon).
-  Posé sur le portail (`portail`), le dashboard Traefik (`traefik-admin`) et l'interface Nexus (`nexus`).
-- Harbor se connecte directement à Zitadel (OIDC) : même session, pas de nouveau mot de passe.
-- Chemins des outils non soumis au SSO (ils ne savent pas ouvrir un navigateur) : `/repository` et `/service/rest`
-  de Nexus, l'API et le registre de Harbor. Ils gardent l'authentification propre de l'outil (identifiant, jeton).
-- Protéger une nouvelle application : annotation
-  `traefik.ingress.kubernetes.io/router.middlewares: traefik-sso-<rôle>@kubernetescrd` sur son `Ingress`.
-- Testé de bout en bout : une connexion `admin` ouvre portail, Traefik et Nexus ; un compte sans rôle reçoit 403.
+```bash
+ansible-playbook verify.yml
+```
 
-Limites actuelles :
-- l'action `groupsClaim` est rattachée à l'organisation `devzone` (les actions Zitadel sont par organisation) :
-  les utilisateurs des autres organisations n'ont pas encore de claim `groups` ;
-- Argo CD garde son compte local tant qu'il n'est pas branché sur Zitadel ;
-- Nexus (édition Community) redemande sa propre connexion dans son interface : pas de SSO natif.
+Rejoue en code : relecture des sauvegardes dans le cluster (`pg_restore --list`, `tar -t`), code attendu de chaque
+route sans session (302 SSO, 200 public, 401 authentification de l'outil), et SSO de bout en bout (une connexion
+`admin` ouvre portail, Traefik et Nexus ; un compte de test sans rôle reçoit 403, puis il est supprimé).
 
 ## TLS local (HTTPS partout)
 

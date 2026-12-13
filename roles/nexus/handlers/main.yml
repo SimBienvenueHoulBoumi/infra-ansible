@@ -1,0 +1,22 @@
+---
+# Après une restauration des fichiers, Nexus relit ses dépôts au démarrage.
+- name: Redémarrer Nexus
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    kind: Pod
+    namespace: "{{ nexus_namespace }}"
+    name: nexus-0
+    wait: true
+  listen: redémarrer nexus
+
+- name: Attendre que Nexus soit de nouveau prêt
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Pod
+    namespace: "{{ nexus_namespace }}"
+    name: nexus-0
+    wait: true
+    wait_condition: { type: Ready, status: "True" }
+    wait_timeout: 900
+  listen: redémarrer nexus

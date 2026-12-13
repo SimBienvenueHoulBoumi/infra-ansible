@@ -1,6 +1,6 @@
 ---
-# Surveillance : un LaunchAgent vérifie chaque adresse toutes les healthcheck_interval_seconds secondes et
-# envoie une notification macOS en cas de panne ou de retour. Journal : ~/Library/Logs/devzone/health.log.
+# Surveillance : un LaunchAgent lance « devzonectl health » toutes les healthcheck_interval_seconds secondes
+# (notification macOS en cas de panne ou de retour). Journal : ~/Library/Logs/devzone/health.log.
 
 - name: Créer les dossiers du script et des journaux
   ansible.builtin.file:
@@ -11,18 +11,6 @@
     - "{{ autonomy_bin_dir }}"
     - "{{ autonomy_log_dir }}"
     - "{{ autonomy_agents_dir }}"
-
-- name: Écrire la liste des adresses surveillées
-  ansible.builtin.copy:
-    content: "{{ healthcheck_urls | join('\n') }}\n"
-    dest: "{{ autonomy_bin_dir }}/devzone-health.urls"
-    mode: "0644"
-
-- name: Déployer le script de surveillance
-  ansible.builtin.template:
-    src: devzone-health.sh.j2
-    dest: "{{ autonomy_bin_dir }}/devzone-health.sh"
-    mode: "0755"
 
 - name: Déployer le LaunchAgent de surveillance
   ansible.builtin.template:

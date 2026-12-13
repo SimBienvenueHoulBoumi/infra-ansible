@@ -17,6 +17,7 @@ minikube_brew_formulas:
   - kubernetes-cli
   - helm
   - k9s
+  - go
 
 minikube_bin: "{{ homebrew_bin_dir }}/minikube"
 kubectl_bin: "{{ homebrew_bin_dir }}/kubectl"
@@ -256,3 +257,37 @@ sso_roles:
 sso_admin_username: "admin@{{ identity_first_org }}.{{ identity_host }}"
 # Rôles attribués au compte admin de la plateforme
 sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]
+# Sauvegardes quotidiennes (03:00, ou au réveil du Mac) hors de la VM, et restauration automatique
+# après une reconstruction (base vide + sauvegarde présente). Rétention : backups_keep sauvegardes par élément.
+backups_dir: "{{ ansible_facts['env']['HOME'] }}/DevzoneBackups"
+backups_keep: 7
+backups_label: dev.devzone.backup
+backups_hour: 3
+# Bases CloudNativePG : namespace, cluster, base, propriétaire, nom du dossier de sauvegarde
+backups_databases:
+  - { ns: "{{ identity_namespace }}", cluster: zitadel-db, db: zitadel, owner: zitadel, name: zitadel-db }
+  - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: harbor, name: harbor-db }
+  - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: nexus, name: nexus-db }
+# Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
+backups_volumes:
+  - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
+  - { ns: "{{ nexus_namespace }}", selector: app.kubernetes.io/name=nexus, container: nexus, path: /nexus-data/blobs, name: nexus-blobs }
+
+# Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
+devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
+devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
+go_bin: "{{ homebrew_bin_dir }}/go"
+# Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil
+verify_routes:
+  - { url: "https://{{ portal_host }}/", code: 302 }
+  - { url: "https://{{ traefik_dashboard_host }}/dashboard/", code: 302 }
+  - { url: "https://{{ nexus_host }}/", code: 302 }
+  - { url: "https://{{ nexus_host }}/service/rest/v1/status", code: 200 }
+  - { url: "https://{{ nexus_host }}/repository/maven-group/", code: 401 }
+  - { url: "https://{{ harbor_host }}/api/v2.0/ping", code: 200 }
+  - { url: "https://{{ argocd_host }}/", code: 200 }
+  - { url: "https://{{ identity_host }}/ui/console", code: 200 }
+verify_sso_protected:
+  - "https://{{ portal_host }}/"
+  - "https://{{ traefik_dashboard_host }}/dashboard/"
+  - "https://{{ nexus_host }}/"

@@ -1,0 +1,28 @@
+# Géré par Ansible (rôle devzonectl) depuis l'inventaire : ne pas éditer à la main.
+kubeContext: {{ minikube_profile }}
+caFile: {{ certs_ca_file }}
+stateDir: {{ autonomy_log_dir }}/health
+health:
+  urls: {{ healthcheck_urls | to_json }}
+backup:
+  dir: {{ backups_dir }}
+  keep: {{ backups_keep }}
+  databases:
+{% for d in backups_databases %}
+    - {namespace: {{ d.ns }}, cluster: {{ d.cluster }}, database: {{ d.db }}, owner: {{ d.owner }}, name: {{ d.name }}}
+{% endfor %}
+  volumes:
+{% for v in backups_volumes %}
+    - {namespace: {{ v.ns }}, selector: "{{ v.selector }}", container: {{ v.container }}, path: {{ v.path }}, name: {{ v.name }}}
+{% endfor %}
+verify:
+  routes: {{ verify_routes | to_json }}
+  sso:
+    zitadelURL: https://{{ identity_host }}
+    startURL: https://{{ portal_host }}/
+    userinfoURL: https://{{ sso_host }}/oauth2/userinfo
+    protectedURLs: {{ verify_sso_protected | to_json }}
+    adminLogin: {{ sso_admin_username }}
+    adminPasswordFile: {{ identity_secrets_dir }}/zitadel-admin-password
+    patNamespace: {{ identity_namespace }}
+    patSecret: iam-admin-pat

@@ -1,0 +1,40 @@
+---
+# Sauvegardes quotidiennes hors de la VM : un LaunchAgent lance « devzonectl backup » (bases CloudNativePG et
+# volumes, rétention). La restauration automatique est appelée par les rôles identity, harbor et nexus.
+
+- name: Créer les dossiers des sauvegardes, du script et des journaux
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ backups_dir }}"
+    - "{{ autonomy_bin_dir }}"
+    - "{{ autonomy_log_dir }}"
+
+- name: Déployer le LaunchAgent de sauvegarde
+  ansible.builtin.template:
+    src: backup.plist.j2
+    dest: "{{ autonomy_agents_dir }}/{{ backups_label }}.plist"
+    mode: "0644"
+  register: backups_plist
+
+- name: Vérifier si le LaunchAgent de sauvegarde est chargé
+  ansible.builtin.command: "launchctl print gui/{{ ansible_facts['user_uid'] }}/{{ backups_label }}"
+  register: backups_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Charger le LaunchAgent de sauvegarde
+  ansible.builtin.command: >-
+    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ backups_label }}.plist
+  when: backups_loaded.rc != 0
+  changed_when: true
+
+- name: Recharger le LaunchAgent de sauvegarde si sa définition a changé
+  ansible.builtin.shell: >-
+    launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ backups_label }} &&
+    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ backups_label }}.plist
+  when: backups_loaded.rc == 0 and backups_plist.changed
+  changed_when: true

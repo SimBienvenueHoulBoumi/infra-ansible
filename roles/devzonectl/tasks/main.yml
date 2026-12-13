@@ -1,0 +1,41 @@
+---
+# Compile devzonectl depuis le dépôt (tools/devzonectl) et génère sa configuration depuis l'inventaire.
+# Construction reproductible (-trimpath) : le binaire ne change que si le code change.
+
+- name: Créer le dossier des outils
+  ansible.builtin.file:
+    path: "{{ autonomy_bin_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Lire l'empreinte du binaire actuel
+  ansible.builtin.stat:
+    path: "{{ devzonectl_bin }}"
+    checksum_algorithm: sha256
+  register: devzonectl_before
+
+- name: Compiler devzonectl
+  ansible.builtin.command:
+    cmd: "{{ go_bin }} build -trimpath -o {{ devzonectl_bin }} ./cmd/devzonectl"
+    chdir: "{{ playbook_dir }}/tools/devzonectl"
+  environment:
+    CGO_ENABLED: "0"
+  changed_when: false
+
+- name: Lire l'empreinte du binaire compilé
+  ansible.builtin.stat:
+    path: "{{ devzonectl_bin }}"
+    checksum_algorithm: sha256
+  register: devzonectl_after
+
+- name: Signaler un nouveau binaire
+  ansible.builtin.debug:
+    msg: "devzonectl mis à jour"
+  changed_when: true
+  when: not devzonectl_before.stat.exists or devzonectl_before.stat.checksum != devzonectl_after.stat.checksum
+
+- name: Générer la configuration de devzonectl
+  ansible.builtin.template:
+    src: devzonectl.yaml.j2
+    dest: "{{ devzonectl_config }}"
+    mode: "0600"

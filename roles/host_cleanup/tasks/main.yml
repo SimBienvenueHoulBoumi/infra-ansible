@@ -16,20 +16,21 @@
     path: "{{ ansible_facts['env']['HOME'] }}/.Trash/Docker.app"
     state: absent
 
-- name: Arrêter et retirer les LaunchAgents devzone (démarrage, surveillance)
+- name: Arrêter et retirer les LaunchAgents devzone (démarrage, surveillance, sauvegarde)
   ansible.builtin.command: "launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ item }}"
-  loop: ["{{ autostart_label }}", "{{ healthcheck_label }}"]
+  loop: ["{{ autostart_label }}", "{{ healthcheck_label }}", "{{ backups_label }}"]
   register: host_cleanup_agents
   failed_when: false
   changed_when: host_cleanup_agents.rc == 0
 
-- name: Supprimer les fichiers des LaunchAgents et le script de surveillance
+- name: Supprimer les LaunchAgents, devzonectl et sa configuration (les sauvegardes sont gardées)
   ansible.builtin.file:
     path: "{{ item }}"
     state: absent
   loop:
     - "{{ autonomy_agents_dir }}/{{ autostart_label }}.plist"
     - "{{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist"
-    - "{{ autonomy_bin_dir }}/devzone-health.sh"
-    - "{{ autonomy_bin_dir }}/devzone-health.urls"
+    - "{{ autonomy_agents_dir }}/{{ backups_label }}.plist"
+    - "{{ devzonectl_bin }}"
+    - "{{ devzonectl_config }}"
     - "{{ autonomy_log_dir }}/health"

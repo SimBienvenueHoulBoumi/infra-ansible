@@ -1,0 +1,110 @@
+// Package kube est le port vers Kubernetes : trouver un pod, y exécuter une commande en flux, lire un secret.
+//
+// Pourquoi une interface : la logique de sauvegarde se teste avec un faux exécuteur, sans cluster.
+package kube
+
+import (
+	"context"
+	"fmt"
+	"io"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/tools/remotecommand"
+)
+
+// Executor regroupe les opérations dont devzonectl a besoin.
+type Executor interface {
+	// FindPod renvoie le nom du premier pod prêt correspondant au sélecteur.
+	FindPod(ctx context.Context, namespace, selector string) (string, error)
+	// Exec lance cmd dans le conteneur ; stdin peut être nil.
+	Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer) error
+	// SecretValue renvoie la valeur décodée d'une clé de secret.
+	SecretValue(ctx context.Context, namespace, name, key string) (string, error)
+}
+
+// Client implémente Executor avec client-go.
+type Client struct {
+	cs  kubernetes.Interface
+	cfg *rest.Config
+}
+
+// New crée un client pour le contexte kubeconfig donné (jamais le contexte courant implicite).
+func New(kubeContext string) (*Client, error) {
+	rules := clientcmd.NewDefaultClientConfigLoadingRules()
+	cfg, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(rules,
+		&clientcmd.ConfigOverrides{CurrentContext: kubeContext}).ClientConfig()
+	if err != nil {
+		return nil, fmt.Errorf("kubeconfig, contexte %q : %w", kubeContext, err)
+	}
+	cs, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return &Client{cs: cs, cfg: cfg}, nil
+}
+
+// FindPod renvoie le premier pod en cours d'exécution correspondant au sélecteur.
+func (c *Client) FindPod(ctx context.Context, namespace, selector string) (string, error) {
+	pods, err := c.cs.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pods.Items {
+		if p.Status.Phase == corev1.PodRunning {
+			return p.Name, nil
+		}
+	}
+	return "", fmt.Errorf("aucun pod en cours d'exécution pour %s dans %s", selector, namespace)
+}
+
+// Exec lance une commande dans un conteneur et relie ses flux.
+func (c *Client) Exec(ctx context.Context, namespace, pod, container string, cmd []string, stdin io.Reader, stdout io.Writer) error {
+	req := c.cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(namespace).Name(pod).SubResource("exec").
+		VersionedParams(&corev1.PodExecOptions{
+			Container: container, Command: cmd,
+			Stdin: stdin != nil, Stdout: true, Stderr: true,
+		}, scheme.ParameterCodec)
+	exec, err := remotecommand.NewSPDYExecutor(c.cfg, "POST", req.URL())
+	if err != nil {
+		return err
+	}
+	var stderr limitedBuffer
+	err = exec.StreamWithContext(ctx, remotecommand.StreamOptions{Stdin: stdin, Stdout: stdout, Stderr: &stderr})
+	if err != nil {
+		return fmt.Errorf("%v : %w (%s)", cmd, err, stderr.String())
+	}
+	return nil
+}
+
+// SecretValue lit une clé de secret.
+func (c *Client) SecretValue(ctx context.Context, namespace, name, key string) (string, error) {
+	s, err := c.cs.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return "", err
+	}
+	v, ok := s.Data[key]
+	if !ok {
+		return "", fmt.Errorf("clé %q absente du secret %s/%s", key, namespace, name)
+	}
+	return string(v), nil
+}
+
+// limitedBuffer garde les 4 premiers Ko de la sortie d'erreur, pour les messages.
+type limitedBuffer struct{ b []byte }
+
+func (l *limitedBuffer) Write(p []byte) (int, error) {
+	if room := 4096 - len(l.b); room > 0 {
+		if len(p) < room {
+			room = len(p)
+		}
+		l.b = append(l.b, p[:room]...)
+	}
+	return len(p), nil
+}
+
+func (l *limitedBuffer) String() string { return string(l.b) }

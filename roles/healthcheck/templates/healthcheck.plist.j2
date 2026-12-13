@@ -7,8 +7,10 @@
   <string>{{ healthcheck_label }}</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/bin/sh</string>
-    <string>{{ autonomy_bin_dir }}/devzone-health.sh</string>
+    <string>{{ devzonectl_bin }}</string>
+    <string>-config</string>
+    <string>{{ devzonectl_config }}</string>
+    <string>health</string>
   </array>
   <key>StartInterval</key>
   <integer>{{ healthcheck_interval_seconds }}</integer>

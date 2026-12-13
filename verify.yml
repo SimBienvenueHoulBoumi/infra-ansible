@@ -1,0 +1,23 @@
+---
+# Vérifications de la plateforme, en code et rejouables (sans droits root) :
+#   - sauvegardes relues dans le cluster (pg_restore --list, tar -t) ;
+#   - routes : code attendu sans session (302 SSO, 200 public, 401 authentification de l'outil) ;
+#   - SSO de bout en bout : une connexion admin ouvre tout ; un compte sans rôle reçoit 403 partout.
+#   ansible-playbook verify.yml
+- name: Vérifier la plateforme devzone
+  hosts: devmac
+  tasks:
+    - name: Lancer toutes les vérifications (devzonectl verify all)
+      ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} verify all"
+      register: verify_result
+      changed_when: false
+      failed_when: false
+
+    - name: Afficher le compte rendu
+      ansible.builtin.debug:
+        msg: "{{ verify_result.stdout_lines + verify_result.stderr_lines }}"
+
+    - name: Échouer s'il y a des écarts
+      ansible.builtin.assert:
+        that: verify_result.rc == 0
+        fail_msg: "Vérifications en échec : voir le compte rendu ci-dessus."

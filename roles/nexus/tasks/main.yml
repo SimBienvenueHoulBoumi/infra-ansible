@@ -90,7 +90,12 @@
             secret:
               name: nexus-db-app
 
-- name: Déployer Nexus (service, StatefulSet, Ingress Traefik) et attendre qu'il soit prêt
+- name: Restaurer la base Nexus si elle est vide et sauvegardée (après une reconstruction)
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db nexus-db"
+  register: nexus_restore_db
+  changed_when: nexus_restore_db.stdout == 'restauré'
+
+- name: Déployer Nexus (service, StatefulSet, Ingress interface et API) et attendre qu'il soit prêt
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
     wait: true
@@ -234,6 +239,15 @@
                     service: { name: nexus, port: { name: http } }
   loop_control:
     label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+- name: Restaurer les fichiers des dépôts si le volume est vide et sauvegardé
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files nexus-blobs"
+  register: nexus_restore_files
+  changed_when: nexus_restore_files.stdout == 'restauré'
+  notify: redémarrer nexus
+
+- name: Appliquer maintenant le redémarrage éventuel (avant la configuration par API)
+  ansible.builtin.meta: flush_handlers
 
 - name: Configurer Nexus par son API
   ansible.builtin.include_tasks: configure.yml

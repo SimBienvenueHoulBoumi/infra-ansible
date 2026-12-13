@@ -5,12 +5,15 @@
 - name: Poste de développement macOS
   hosts: devmac
   roles:
+    # Toujours exécuté ; « --skip-tags sudo_guard » seulement pour des rôles sans droits root
     - role: sudo_guard
-      tags: [always]
+      tags: [always, sudo_guard]
     - role: local_ca
       tags: [local_ca]
     - role: minikube
       tags: [minikube]
+    - role: devzonectl
+      tags: [devzonectl]
     - role: traefik
       tags: [traefik]
     - role: cluster_dns
@@ -41,3 +44,5 @@
       tags: [autostart]
     - role: healthcheck
       tags: [healthcheck]
+    - role: backups
+      tags: [backups]

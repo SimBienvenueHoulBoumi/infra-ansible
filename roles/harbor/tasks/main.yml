@@ -92,6 +92,11 @@
             secret:
               name: harbor-db-app
 
+- name: Restaurer la base Harbor si elle est vide et sauvegardée (après une reconstruction)
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db harbor-db"
+  register: harbor_restore_db
+  changed_when: harbor_restore_db.stdout == 'restauré'
+
 - name: Ajouter le dépôt Helm Harbor
   kubernetes.core.helm_repository:
     name: "{{ harbor_chart_repo_name }}"
@@ -144,6 +149,11 @@
             size: "{{ harbor_registry_storage }}"
       trivy:
         enabled: true
+
+- name: Restaurer les images du registre si le volume est vide et sauvegardé
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore files harbor-registry"
+  register: harbor_restore_files
+  changed_when: harbor_restore_files.stdout == 'restauré'
 
 - name: Configurer la connexion de Harbor par Zitadel (OIDC)
   ansible.builtin.include_tasks: oidc.yml
