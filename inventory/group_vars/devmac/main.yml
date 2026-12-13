@@ -389,3 +389,9 @@ gitlab_ci_variables:
   - { key: NEXUS_COMPOSER_URL, value: "https://{{ nexus_host }}/repository/composer-proxy/" }
   - { key: NEXUS_USER, value: "{{ nexus_ci_user }}", masked: true }
   - { key: NEXUS_PASSWORD, value: "{{ nexus_ci_password }}", masked: true }
+
+# Sonde de processus (devzonectl reap, lancée à chaque passage de la surveillance) : un « minikube start » plus vieux
+# que reaper_max_start_age est considéré bloqué ; un tunnel SSH minikube orphelin (qui ne porte plus le port de
+# l'API) est fermé s'il a plus de reaper_tunnel_grace. Durées au format Go.
+reaper_max_start_age: 20m
+reaper_tunnel_grace: 5m
