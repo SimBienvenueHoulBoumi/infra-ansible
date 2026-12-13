@@ -1,36 +1,6 @@
 ---
 # GitLab CE (image Omnibus) : base CloudNativePG, derrière Traefik, connexion par Zitadel.
-# Secrets générés dans ~/.devzone (0600) ; configuration Omnibus rangée dans un secret Kubernetes.
-
-- name: Générer ou relire les secrets de GitLab
-  ansible.builtin.set_fact:
-    gitlab_root_seed: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/gitlab-root-seed',
-      length=24, chars=['ascii_letters', 'digits']) }}
-    gitlab_db_password: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/gitlab-db-password',
-      length=32, chars=['ascii_letters', 'digits']) }}
-    gitlab_api_token: >-
-      glpat-{{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/gitlab-api-token-seed',
-      length=24, chars=['ascii_letters', 'digits']) }}
-  no_log: true
-
-- name: Construire le mot de passe root (majuscule, chiffre et symbole)
-  ansible.builtin.set_fact:
-    gitlab_root_password: "{{ gitlab_root_seed }}-Aa1"
-  no_log: true
-
-- name: Écrire le mot de passe root et le jeton d'API lisibles (~/.devzone, 0600)
-  ansible.builtin.copy:
-    content: "{{ item.value }}\n"
-    dest: "{{ identity_secrets_dir }}/{{ item.file }}"
-    mode: "0600"
-  loop:
-    - { file: gitlab-root-password, value: "{{ gitlab_root_password }}" }
-    - { file: gitlab-api-token, value: "{{ gitlab_api_token }}" }
-  loop_control:
-    label: "{{ item.file }}"
-  no_log: true
+# Identifiants et secrets : coffre Ansible Vault ; configuration Omnibus rangée dans un secret Kubernetes.
 
 - name: Créer le namespace de GitLab
   kubernetes.core.k8s:
@@ -68,7 +38,7 @@
       kind: Secret
       type: kubernetes.io/basic-auth
       metadata: { name: gitlab-db-app, namespace: "{{ gitlab_namespace }}" }
-      stringData: { username: gitlab, password: "{{ gitlab_db_password }}" }
+      stringData: { username: "{{ gitlab_db_user }}", password: "{{ gitlab_db_password }}" }
     - apiVersion: v1
       kind: Secret
       type: Opaque
@@ -103,7 +73,7 @@
         bootstrap:
           initdb:
             database: gitlabhq_production
-            owner: gitlab
+            owner: "{{ gitlab_db_user }}"
             secret: { name: gitlab-db-app }
             postInitApplicationSQL:
               - CREATE EXTENSION IF NOT EXISTS pg_trgm

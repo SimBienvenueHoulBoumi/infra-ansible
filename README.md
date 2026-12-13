@@ -274,6 +274,23 @@ Rôle `gitlab`, à brancher après la reconstruction en 24 Go (la VM de 16 Go es
   Zitadel refuse la connexion ; inscriptions libres fermées ;
 - registre GitLab, agent Kubernetes et supervision interne désactivés (Harbor fait le registre ; économie de mémoire).
 
+## Identifiants et secrets (Ansible Vault)
+
+- Tous les identifiants (noms d'utilisateur compris) et secrets sont dans `inventory/group_vars/devmac/vault.yml`,
+  **chiffré** avec Ansible Vault (AES-256) : il est commité sans risque. `main.yml` y fait référence
+  (`identity_admin_password: "{{ vault_zitadel_admin_password }}"`…) ; les rôles n'utilisent que ces noms.
+- Aucun secret n'est écrit en clair sur le disque : la clé privée de la CA et la clé de déploiement GitOps vivent
+  dans le coffre ; `devzonectl verify` reçoit le mot de passe admin par variable d'environnement.
+- La clé du coffre est dans le **Trousseau macOS** (entrée `devzone-ansible-vault`), lue par
+  `scripts/vault-keychain-client` (déclaré dans `ansible.cfg`).
+- Copie de secours locale : `VAULT-KEY.local.md` (clé + procédure de restauration), **exclue de Git** par
+  `.gitignore` et en droits `0600`. Ne jamais la commiter ni la partager.
+
+```bash
+ansible-vault view inventory/group_vars/devmac/vault.yml    # lire
+ansible-vault edit inventory/group_vars/devmac/vault.yml    # modifier
+```
+
 ## TLS local (HTTPS partout)
 
 Toutes les URL sont sous `devzone.localhost` (variable `devzone_domain`). Un certificat joker

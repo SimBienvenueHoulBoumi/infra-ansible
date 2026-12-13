@@ -1,0 +1,5 @@
+# Copie locale de la clé du coffre Ansible Vault : contient la clé en clair, ne doit JAMAIS être commitée.
+VAULT-KEY.local.md
+*.local.md
+# Fichiers temporaires de test
+zz-test-*.yml

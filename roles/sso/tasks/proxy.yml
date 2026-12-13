@@ -1,13 +1,6 @@
 ---
 # oauth2-proxy et middlewares Traefik. Une session (cookie sur tout le domaine devzone) vaut pour tous les services.
 
-- name: Générer ou relire le secret du cookie de session (32 octets)
-  ansible.builtin.set_fact:
-    sso_cookie_secret: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/oauth2-proxy-cookie-secret',
-      length=32, chars=['ascii_letters', 'digits']) }}
-  no_log: true
-
 - name: Relire les identifiants OIDC
   kubernetes.core.k8s_info:
     context: "{{ minikube_profile }}"

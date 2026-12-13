@@ -7,12 +7,12 @@ Database:
     MaxOpenConns: 20
     MaxIdleConns: 10
     User:
-      Username: zitadel
+      Username: {{ identity_db_user }}
       Password: "{{ identity_db_password }}"
       SSL:
         Mode: require
     Admin:
-      Username: postgres
+      Username: {{ identity_db_admin_user }}
       Password: "{{ identity_db_admin_password }}"
       SSL:
         Mode: require
@@ -20,7 +20,7 @@ FirstInstance:
   Org:
     Name: {{ identity_first_org }}
     Human:
-      UserName: admin
+      UserName: {{ identity_admin_user }}
       FirstName: Admin
       LastName: devzone
       Email:

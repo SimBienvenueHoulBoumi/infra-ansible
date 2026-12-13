@@ -144,7 +144,7 @@
 - name: Lire la configuration actuelle de Harbor
   ansible.builtin.uri:
     url: "https://{{ harbor_host }}/api/v2.0/configurations"
-    url_username: admin
+    url_username: "{{ harbor_admin_user }}"
     url_password: "{{ harbor_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -157,7 +157,7 @@
   ansible.builtin.uri:
     url: "https://{{ harbor_host }}/api/v2.0/configurations"
     method: PUT
-    url_username: admin
+    url_username: "{{ harbor_admin_user }}"
     url_password: "{{ harbor_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -183,7 +183,7 @@
   ansible.builtin.uri:
     url: "https://{{ harbor_host }}/api/v2.0/system/oidc/ping"
     method: POST
-    url_username: admin
+    url_username: "{{ harbor_admin_user }}"
     url_password: "{{ harbor_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"

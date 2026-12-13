@@ -94,8 +94,7 @@ gitops_repo_url: "git@github.com:SimBienvenueHoulBoumi/platform.git"
 gitops_repo_revision: main
 gitops_root_path: apps
 gitops_repo_slug: SimBienvenueHoulBoumi/platform
-# Clé de déploiement en lecture seule : créée et enregistrée sur GitHub par le rôle si elle manque
-gitops_deploy_key_file: "{{ ansible_facts['env']['HOME'] }}/.ssh/platform_deploy"
+# Clé de déploiement en lecture seule : dans le coffre, enregistrée sur GitHub par le rôle
 gitops_deploy_key_title: argocd-platform
 
 # Dépôts Helm préfixés devzone- : évite les conflits avec les dépôts Helm déjà présents sur le poste.
@@ -135,7 +134,6 @@ certs_domains:
 # CA locale créée par Ansible sur le Mac (rôle local_ca), persistante d'une reconstruction à l'autre
 certs_ca_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/ca"
 certs_ca_file: "{{ certs_ca_dir }}/ca.crt"
-certs_ca_key: "{{ certs_ca_dir }}/ca.key"
 certs_ca_common_name: devzone local CA
 # minikube installe dans la VM, à chaque démarrage, les certificats de ce dossier
 minikube_certs_dir: "{{ ansible_facts['env']['HOME'] }}/.minikube/certs"
@@ -158,7 +156,6 @@ portal_host: "{{ devzone_domain }}"
 identity_namespace: zitadel
 identity_host: "zitadel.{{ devzone_domain }}"
 identity_first_org: devzone
-identity_secrets_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone"
 identity_cnpg_chart_repo_name: devzone-cnpg
 identity_cnpg_chart_repo_url: https://cloudnative-pg.github.io/charts
 identity_cnpg_chart_version: "0.30.0"
@@ -276,7 +273,7 @@ sso_roles:
   - { key: argocd-lecture, displayName: Argo CD en lecture }
   - { key: argocd-admin, displayName: Argo CD en administration }
 # Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
-sso_admin_username: "admin@{{ identity_first_org }}.{{ identity_host }}"
+sso_admin_username: "{{ identity_admin_user }}@{{ identity_first_org }}.{{ identity_host }}"
 # Rôles attribués au compte admin de la plateforme
 sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]
 # Sauvegardes quotidiennes (03:00, ou au réveil du Mac) hors de la VM, et restauration automatique
@@ -287,9 +284,9 @@ backups_label: dev.devzone.backup
 backups_hour: 3
 # Bases CloudNativePG : namespace, cluster, base, propriétaire, nom du dossier de sauvegarde
 backups_databases:
-  - { ns: "{{ identity_namespace }}", cluster: zitadel-db, db: zitadel, owner: zitadel, name: zitadel-db }
-  - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: harbor, name: harbor-db }
-  - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: nexus, name: nexus-db }
+  - { ns: "{{ identity_namespace }}", cluster: zitadel-db, db: zitadel, owner: "{{ identity_db_user }}", name: zitadel-db }
+  - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
+  - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
 # Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
 backups_volumes:
   - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
@@ -331,3 +328,41 @@ gitlab_zitadel_project: gitlab
 gitlab_zitadel_roles:
   - { key: gitlab-user, displayName: GitLab }
 gitlab_admin_roles: [gitlab-user]
+# Compte de service Nexus utilisé par la CI GitLab : lire et publier, jamais supprimer.
+nexus_ci_role: ci
+nexus_ci_privileges:
+  - nx-repository-view-*-*-browse
+  - nx-repository-view-*-*-read
+  - nx-repository-view-*-*-add
+  - nx-repository-view-*-*-edit
+
+# Identifiants et secrets : uniquement dans le coffre chiffré (group_vars/devmac/vault.yml, ansible-vault edit).
+# Les rôles n'utilisent que ces noms ; aucune valeur sensible n'est écrite en clair, ni ici ni sur le disque.
+identity_masterkey: "{{ vault_zitadel_masterkey }}"
+identity_admin_user: "{{ vault_zitadel_admin_user }}"
+identity_admin_password: "{{ vault_zitadel_admin_password }}"
+identity_db_user: "{{ vault_zitadel_db_user }}"
+identity_db_password: "{{ vault_zitadel_db_password }}"
+identity_db_admin_user: "{{ vault_zitadel_db_admin_user }}"
+identity_db_admin_password: "{{ vault_zitadel_db_admin_password }}"
+harbor_admin_user: "{{ vault_harbor_admin_user }}"
+harbor_admin_password: "{{ vault_harbor_admin_password }}"
+harbor_secret_key: "{{ vault_harbor_secret_key }}"
+harbor_db_user: "{{ vault_harbor_db_user }}"
+harbor_db_password: "{{ vault_harbor_db_password }}"
+nexus_admin_user: "{{ vault_nexus_admin_user }}"
+nexus_admin_password: "{{ vault_nexus_admin_password }}"
+nexus_db_user: "{{ vault_nexus_db_user }}"
+nexus_db_password: "{{ vault_nexus_db_password }}"
+nexus_encryption_key: "{{ vault_nexus_secret_key }}"
+nexus_ci_user: "{{ vault_nexus_ci_user }}"
+nexus_ci_password: "{{ vault_nexus_ci_password }}"
+sso_cookie_secret: "{{ vault_sso_cookie_secret }}"
+gitlab_root_user: "{{ vault_gitlab_root_user }}"
+gitlab_root_password: "{{ vault_gitlab_root_password }}"
+gitlab_db_user: "{{ vault_gitlab_db_user }}"
+gitlab_db_password: "{{ vault_gitlab_db_password }}"
+gitlab_api_token: "{{ vault_gitlab_api_token }}"
+certs_ca_key_pem: "{{ vault_ca_key }}"
+gitops_deploy_key: "{{ vault_gitops_deploy_key }}"
+gitops_deploy_key_pub: "{{ vault_gitops_deploy_key_pub }}"

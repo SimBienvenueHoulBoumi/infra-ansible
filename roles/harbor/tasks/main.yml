@@ -1,31 +1,6 @@
 ---
 # Harbor : registre d'images et de charts derrière Traefik, base PostgreSQL (CloudNativePG),
-# confiance dans la CA locale, connexion par Zitadel (OIDC). Secrets générés dans ~/.devzone (0600).
-
-- name: Générer ou relire les secrets de Harbor
-  ansible.builtin.set_fact:
-    harbor_admin_seed: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/harbor-admin-seed',
-      length=20, chars=['ascii_letters', 'digits']) }}
-    harbor_secret_key: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/harbor-secret-key',
-      length=16, chars=['ascii_letters', 'digits']) }}
-    harbor_db_password: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/harbor-db-password',
-      length=32, chars=['ascii_letters', 'digits']) }}
-  no_log: true
-
-- name: Construire le mot de passe admin (majuscule, minuscule et chiffre exigés par Harbor)
-  ansible.builtin.set_fact:
-    harbor_admin_password: "{{ harbor_admin_seed }}Aa1"
-  no_log: true
-
-- name: Écrire le mot de passe admin lisible (~/.devzone/harbor-admin-password)
-  ansible.builtin.copy:
-    content: "{{ harbor_admin_password }}\n"
-    dest: "{{ identity_secrets_dir }}/harbor-admin-password"
-    mode: "0600"
-  no_log: true
+# confiance dans la CA locale, connexion par Zitadel (OIDC). Identifiants et secrets : coffre Ansible Vault.
 
 - name: Créer le namespace de Harbor
   kubernetes.core.k8s:
@@ -50,7 +25,7 @@
   loop:
     - name: harbor-db-app
       type: kubernetes.io/basic-auth
-      data: { username: harbor, password: "{{ harbor_db_password }}" }
+      data: { username: "{{ harbor_db_user }}", password: "{{ harbor_db_password }}" }
     - name: harbor-db-password
       type: Opaque
       data: { password: "{{ harbor_db_password }}" }
@@ -88,7 +63,7 @@
         bootstrap:
           initdb:
             database: registry
-            owner: harbor
+            owner: "{{ harbor_db_user }}"
             secret:
               name: harbor-db-app
 
@@ -138,7 +113,7 @@
         external:
           host: "harbor-db-rw.{{ harbor_namespace }}.svc.cluster.local"
           port: "5432"
-          username: harbor
+          username: "{{ harbor_db_user }}"
           coreDatabase: registry
           existingSecret: harbor-db-password
           sslmode: require

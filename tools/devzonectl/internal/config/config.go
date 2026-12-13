@@ -52,14 +52,16 @@ type Config struct {
 	Verify struct {
 		Routes []Route `json:"routes"`
 		SSO    struct {
-			ZitadelURL        string   `json:"zitadelURL"`
-			StartURL          string   `json:"startURL"`
-			UserinfoURL       string   `json:"userinfoURL"`
-			ProtectedURLs     []string `json:"protectedURLs"`
-			AdminLogin        string   `json:"adminLogin"`
-			AdminPasswordFile string   `json:"adminPasswordFile"`
-			PATNamespace      string   `json:"patNamespace"`
-			PATSecret         string   `json:"patSecret"`
+			ZitadelURL    string   `json:"zitadelURL"`
+			StartURL      string   `json:"startURL"`
+			UserinfoURL   string   `json:"userinfoURL"`
+			ProtectedURLs []string `json:"protectedURLs"`
+			AdminLogin    string   `json:"adminLogin"`
+			// AdminPasswordEnv nomme la variable d'environnement qui porte le mot de passe admin (fournie par
+			// Ansible depuis le coffre au moment de l'exécution : jamais écrite dans un fichier).
+			AdminPasswordEnv string `json:"adminPasswordEnv"`
+			PATNamespace     string `json:"patNamespace"`
+			PATSecret        string `json:"patSecret"`
 		} `json:"sso"`
 	} `json:"verify"`
 }

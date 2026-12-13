@@ -45,7 +45,7 @@
         namespace: "{{ certs_namespace }}"
       stringData:
         tls.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
-        tls.key: "{{ lookup('ansible.builtin.file', certs_ca_key) }}"
+        tls.key: "{{ certs_ca_key_pem }}"
         # ca.crt explicite : une ancienne valeur laissée ici casserait la chaîne de confiance
         ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}"
   no_log: true

@@ -1,7 +1,8 @@
 ---
 # CA locale créée sur le Mac, avant le cluster : minikube l'installe dans la VM au démarrage (le moteur
 # de conteneurs fait alors confiance à Harbor), cert-manager l'utilise pour signer les certificats.
-# Persistante dans ~/.devzone/ca : une reconstruction garde la même CA (confiance du Trousseau stable).
+# Clé privée dans le coffre Ansible Vault (jamais sur disque) ; seul le certificat public est écrit dans
+# ~/.devzone/ca : une reconstruction garde la même CA (confiance du Trousseau stable).
 
 - name: Créer le dossier de la CA (0700)
   ansible.builtin.file:
@@ -9,16 +10,9 @@
     state: directory
     mode: "0700"
 
-- name: Créer la clé privée de la CA (une seule fois, 0600)
-  community.crypto.openssl_privatekey:
-    path: "{{ certs_ca_key }}"
-    type: ECC
-    curve: secp256r1
-    mode: "0600"
-
-- name: Préparer la demande de certificat de la CA
+- name: Préparer la demande de certificat de la CA (clé lue dans le coffre, jamais écrite sur disque)
   community.crypto.openssl_csr_pipe:
-    privatekey_path: "{{ certs_ca_key }}"
+    privatekey_content: "{{ certs_ca_key_pem }}"
     common_name: "{{ certs_ca_common_name }}"
     basic_constraints: ["CA:TRUE", "pathlen:0"]
     basic_constraints_critical: true
@@ -31,7 +25,7 @@
 - name: Créer le certificat auto-signé de la CA (10 ans, conservé s'il est encore valide)
   community.crypto.x509_certificate:
     path: "{{ certs_ca_file }}"
-    privatekey_path: "{{ certs_ca_key }}"
+    privatekey_content: "{{ certs_ca_key_pem }}"
     csr_content: "{{ local_ca_csr.csr }}"
     provider: selfsigned
     selfsigned_not_after: "+3650d"

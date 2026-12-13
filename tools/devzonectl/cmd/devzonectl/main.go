@@ -210,9 +210,9 @@ func verifySSO(ctx context.Context, cfg *config.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	pw, err := os.ReadFile(s.AdminPasswordFile)
-	if err != nil {
-		return nil, err
+	pw := os.Getenv(s.AdminPasswordEnv)
+	if s.AdminPasswordEnv == "" || pw == "" {
+		return nil, fmt.Errorf("mot de passe admin absent : variable d'environnement %q vide (lancer via verify.yml)", s.AdminPasswordEnv)
 	}
 	newClient := func(jar http.CookieJar) *http.Client {
 		c, cerr := httpx.NewClient(cfg.CAFile, jar)
@@ -228,6 +228,6 @@ func verifySSO(ctx context.Context, cfg *config.Config) ([]string, error) {
 		NewClient: newClient, NewJar: httpx.NewJar,
 		ZitadelURL: s.ZitadelURL, PAT: strings.TrimSpace(pat),
 		StartURL: s.StartURL, UserinfoURL: s.UserinfoURL, ProtectedURLs: s.ProtectedURLs,
-		AdminLogin: s.AdminLogin, AdminPassword: strings.TrimSpace(string(pw)),
+		AdminLogin: s.AdminLogin, AdminPassword: strings.TrimSpace(pw),
 	}).Run(ctx)
 }

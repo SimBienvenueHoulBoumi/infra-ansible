@@ -11,7 +11,8 @@
       gitlab-rails runner
       "t = PersonalAccessToken.find_by_token('{{ gitlab_api_token }}');
        if t.nil? || t.revoked? || t.expired?;
-         n = User.find_by_username('root').personal_access_tokens.build(scopes: ['api'], name: 'ansible-devzone', expires_at: 365.days.from_now);
+         u = User.find_by_username('{{ gitlab_root_user }}');
+         n = u.personal_access_tokens.build(scopes: ['api'], name: 'ansible-devzone', expires_at: 365.days.from_now);
          n.set_token('{{ gitlab_api_token }}'); n.save!; puts 'cree';
        else; puts 'existe'; end"
   register: gitlab_token

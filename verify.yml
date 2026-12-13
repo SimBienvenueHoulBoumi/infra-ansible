@@ -9,6 +9,9 @@
   tasks:
     - name: Lancer toutes les vérifications (devzonectl verify all)
       ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} verify all"
+      environment:
+        # Mot de passe admin lu dans le coffre au moment de l'exécution, jamais écrit sur disque
+        DEVZONE_ADMIN_PASSWORD: "{{ identity_admin_password }}"
       register: verify_result
       changed_when: false
       failed_when: false

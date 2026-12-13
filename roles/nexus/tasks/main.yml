@@ -3,31 +3,6 @@
 # base PostgreSQL (CloudNativePG), stockage persistant, derrière Traefik,
 # configuré par l'API REST (pas d'accès anonyme, dépôts proxy/hébergés/groupes, validation stricte).
 
-- name: Générer ou relire les secrets de Nexus
-  ansible.builtin.set_fact:
-    nexus_admin_seed: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-admin-seed',
-      length=20, chars=['ascii_letters', 'digits']) }}
-    nexus_db_password: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-db-password',
-      length=32, chars=['ascii_letters', 'digits']) }}
-    nexus_encryption_key: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/nexus-secret-key',
-      length=32, chars=['ascii_letters', 'digits']) }}
-  no_log: true
-
-- name: Construire le mot de passe admin
-  ansible.builtin.set_fact:
-    nexus_admin_password: "{{ nexus_admin_seed }}-Aa1"
-  no_log: true
-
-- name: Écrire le mot de passe admin lisible (~/.devzone/nexus-admin-password)
-  ansible.builtin.copy:
-    content: "{{ nexus_admin_password }}\n"
-    dest: "{{ identity_secrets_dir }}/nexus-admin-password"
-    mode: "0600"
-  no_log: true
-
 - name: Créer le namespace de Nexus
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
@@ -51,7 +26,7 @@
   loop:
     - name: nexus-db-app
       type: kubernetes.io/basic-auth
-      data: { username: nexus, password: "{{ nexus_db_password }}" }
+      data: { username: "{{ nexus_db_user }}", password: "{{ nexus_db_password }}" }
     - name: nexus-admin
       type: Opaque
       data: { password: "{{ nexus_admin_password }}" }
@@ -86,7 +61,7 @@
         bootstrap:
           initdb:
             database: nexus
-            owner: nexus
+            owner: "{{ nexus_db_user }}"
             secret:
               name: nexus-db-app
 
@@ -148,7 +123,7 @@
                   - name: NEXUS_DATASTORE_NEXUS_JDBCURL
                     value: "jdbc:postgresql://nexus-db-rw.{{ nexus_namespace }}.svc.cluster.local:5432/nexus?sslmode=require"
                   - name: NEXUS_DATASTORE_NEXUS_USERNAME
-                    value: nexus
+                    value: "{{ nexus_db_user }}"
                   - name: NEXUS_DATASTORE_NEXUS_PASSWORD
                     valueFrom:
                       secretKeyRef: { name: nexus-db-app, key: password }

@@ -15,7 +15,7 @@ gitlab_rails['db_encoding'] = 'unicode'
 gitlab_rails['db_host'] = 'gitlab-db-rw.{{ gitlab_namespace }}.svc.cluster.local'
 gitlab_rails['db_port'] = 5432
 gitlab_rails['db_database'] = 'gitlabhq_production'
-gitlab_rails['db_username'] = 'gitlab'
+gitlab_rails['db_username'] = '{{ gitlab_db_user }}'
 gitlab_rails['db_password'] = '{{ gitlab_db_password }}'
 gitlab_rails['db_sslmode'] = 'require'
 # Harbor est le registre ; pas d'agent Kubernetes ni de supervision interne (économie de mémoire).

@@ -17,7 +17,7 @@
 - name: Lire l'état de l'accès anonyme
   ansible.builtin.uri:
     url: "{{ nexus_api }}/security/anonymous"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -28,7 +28,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/security/anonymous"
     method: PUT
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -41,7 +41,7 @@
 - name: Lire l'état du contrat de licence (EULA)
   ansible.builtin.uri:
     url: "{{ nexus_api }}/system/eula"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -52,7 +52,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/system/eula"
     method: POST
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -73,7 +73,7 @@
 - name: Lire les capacités de Nexus
   ansible.builtin.uri:
     url: "{{ nexus_api }}/capabilities"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -84,7 +84,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/capabilities"
     method: POST
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -101,7 +101,7 @@
 - name: Lire les realms actifs
   ansible.builtin.uri:
     url: "{{ nexus_api }}/security/realms/active"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -112,7 +112,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/security/realms/active"
     method: PUT
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -126,7 +126,7 @@
 - name: Lister les dépôts existants
   ansible.builtin.uri:
     url: "{{ nexus_api }}/repositories"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -155,7 +155,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/repositories/{{ item.format }}/{{ item.kind }}"
     method: POST
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -172,7 +172,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/repositories/{{ item }}"
     method: DELETE
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -185,7 +185,7 @@
 - name: Lire les contrôles de santé de Nexus
   ansible.builtin.uri:
     url: "{{ nexus_api }}/status/check"
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -196,7 +196,7 @@
   ansible.builtin.uri:
     url: "{{ nexus_api }}/secrets/encryption/re-encrypt"
     method: PUT
-    url_username: admin
+    url_username: "{{ nexus_admin_user }}"
     url_password: "{{ nexus_admin_password }}"
     force_basic_auth: true
     ca_path: "{{ certs_ca_file }}"
@@ -204,5 +204,66 @@
     body: { secretKeyId: "{{ nexus_secret_key_id }}" }
     status_code: [200, 202]
   when: not nexus_health.json['Default Secret Encryption Key'].healthy
+  changed_when: true
+  no_log: true
+
+- name: Lire le rôle CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles/{{ nexus_ci_role }}"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  register: nexus_ci_role_current
+  no_log: true
+
+- name: Créer le rôle CI (lire et publier, jamais supprimer)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      id: "{{ nexus_ci_role }}"
+      name: "{{ nexus_ci_role }}"
+      description: Intégration continue GitLab
+      privileges: "{{ nexus_ci_privileges }}"
+      roles: []
+  when: nexus_ci_role_current.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Chercher le compte CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users?userId={{ nexus_ci_user }}"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_ci_user_search
+  no_log: true
+
+- name: Créer le compte CI
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      userId: "{{ nexus_ci_user }}"
+      firstName: GitLab
+      lastName: CI
+      emailAddress: "{{ nexus_ci_user }}@{{ devzone_domain }}"
+      password: "{{ nexus_ci_password }}"
+      status: active
+      roles: ["{{ nexus_ci_role }}"]
+  when: nexus_ci_user_search.json | selectattr('userId', 'equalto', nexus_ci_user) | list | length == 0
   changed_when: true
   no_log: true

@@ -1,40 +1,6 @@
 ---
 # Zitadel (fournisseur d'identité à organisations) derrière Traefik, base PostgreSQL via CloudNativePG.
-# Les secrets sont générés une fois sur le Mac (~/.devzone, 0600) puis réutilisés : runs idempotents.
-
-- name: Créer le dossier des secrets locaux
-  ansible.builtin.file:
-    path: "{{ identity_secrets_dir }}"
-    state: directory
-    mode: "0700"
-
-- name: Générer ou relire les secrets (fichiers 0600 dans ~/.devzone)
-  ansible.builtin.set_fact:
-    identity_masterkey: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-masterkey',
-      length=32, chars=['ascii_letters', 'digits']) }}
-    identity_db_password: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-db-password',
-      length=32, chars=['ascii_letters', 'digits']) }}
-    identity_db_admin_password: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-db-admin-password',
-      length=32, chars=['ascii_letters', 'digits']) }}
-    identity_admin_seed: >-
-      {{ lookup('ansible.builtin.password', identity_secrets_dir ~ '/zitadel-admin-seed',
-      length=20, chars=['ascii_letters', 'digits']) }}
-  no_log: true
-
-- name: Construire le mot de passe admin (majuscule, chiffre et symbole exigés par Zitadel)
-  ansible.builtin.set_fact:
-    identity_admin_password: "{{ identity_admin_seed }}-Aa1"
-  no_log: true
-
-- name: Écrire le mot de passe admin lisible (~/.devzone/zitadel-admin-password)
-  ansible.builtin.copy:
-    content: "{{ identity_admin_password }}\n"
-    dest: "{{ identity_secrets_dir }}/zitadel-admin-password"
-    mode: "0600"
-  no_log: true
+# Identifiants et secrets : coffre Ansible Vault (group_vars/devmac/vault.yml), jamais en clair.
 
 - name: Ajouter le dépôt Helm CloudNativePG
   kubernetes.core.helm_repository:
@@ -76,12 +42,12 @@
     - name: zitadel-db-app
       type: kubernetes.io/basic-auth
       data:
-        username: zitadel
+        username: "{{ identity_db_user }}"
         password: "{{ identity_db_password }}"
     - name: zitadel-db-superuser
       type: kubernetes.io/basic-auth
       data:
-        username: postgres
+        username: "{{ identity_db_admin_user }}"
         password: "{{ identity_db_admin_password }}"
     - name: zitadel-masterkey
       type: Opaque
@@ -117,7 +83,7 @@
         bootstrap:
           initdb:
             database: zitadel
-            owner: zitadel
+            owner: "{{ identity_db_user }}"
             secret:
               name: zitadel-db-app
 

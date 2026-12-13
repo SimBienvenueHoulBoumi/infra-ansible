@@ -23,6 +23,6 @@ verify:
     userinfoURL: https://{{ sso_host }}/oauth2/userinfo
     protectedURLs: {{ verify_sso_protected | to_json }}
     adminLogin: {{ sso_admin_username }}
-    adminPasswordFile: {{ identity_secrets_dir }}/zitadel-admin-password
+    adminPasswordEnv: DEVZONE_ADMIN_PASSWORD
     patNamespace: {{ identity_namespace }}
     patSecret: iam-admin-pat
