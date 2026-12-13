@@ -5,10 +5,12 @@ package kube
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
@@ -48,8 +50,18 @@ func New(kubeContext string) (*Client, error) {
 	return &Client{cs: cs, cfg: cfg}, nil
 }
 
+// ErrNamespaceAbsent signale que l'application n'est pas (encore) installée : rien à sauvegarder,
+// contrairement à un pod arrêté dans un namespace existant, qui reste une panne.
+var ErrNamespaceAbsent = errors.New("namespace absent")
+
 // FindPod renvoie le premier pod en cours d'exécution correspondant au sélecteur.
 func (c *Client) FindPod(ctx context.Context, namespace, selector string) (string, error) {
+	if _, err := c.cs.CoreV1().Namespaces().Get(ctx, namespace, metav1.GetOptions{}); err != nil {
+		if apierrors.IsNotFound(err) {
+			return "", fmt.Errorf("%s : %w", namespace, ErrNamespaceAbsent)
+		}
+		return "", err
+	}
 	pods, err := c.cs.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return "", err

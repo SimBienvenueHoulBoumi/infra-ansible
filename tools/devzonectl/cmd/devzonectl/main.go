@@ -94,6 +94,11 @@ func runBackup(ctx context.Context, cfg *config.Config) error {
 	}
 	var failed []string
 	report := func(name, path string, err error) {
+		if errors.Is(err, kube.ErrNamespaceAbsent) {
+			// Application pas encore installée (ex. reconstruction interrompue) : rien à perdre, pas d'échec
+			fmt.Printf("%s absent %s : %v, rien à sauvegarder\n", time.Now().Format("2006-01-02 15:04:05"), name, err)
+			return
+		}
 		if err != nil {
 			failed = append(failed, name)
 			fmt.Printf("%s ÉCHEC %s : %v\n", time.Now().Format("2006-01-02 15:04:05"), name, err)
