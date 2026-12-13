@@ -11,6 +11,8 @@
       tags: [traefik]
     - role: certs
       tags: [certs]
+    - role: policies
+      tags: [policies]
     - role: access
       tags: [access]
     - role: argocd

@@ -73,6 +73,8 @@ gitlab_runner_quota_memory_limits: "6Gi"
 # Namespaces surveillés par Argo CD (en plus d'argocd) : devzone-argocd contient
 # les Applications générées par devzone, qu'on ne modifie pas à la main.
 argocd_app_namespaces: "argocd,devzone-argocd"
+# Interface Argo CD exposée par Traefik (HTTPS terminé par Traefik)
+argocd_host: argocd.localhost
 
 # Racine GitOps (rôle gitops, non branché tant que le dépôt n'est pas choisi)
 # Dépôt GitOps privé : clé de déploiement en lecture seule (fournie par GITOPS_DEPLOY_KEY)
@@ -96,6 +98,7 @@ access_tunnel_log: /var/log/devzone-traefik-forward.log
 access_traefik_service: traefik
 traefik_hosts:
   - "{{ traefik_dashboard_host }}"
+  - "{{ argocd_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -108,3 +111,9 @@ certs_domains:
   - "*.localhost"
   - localhost
 certs_ca_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/local-ca.pem"
+
+# Politiques du cluster (Kyverno) : seuls les Service ClusterIP sont admis, l'exposition passe par Traefik
+policies_chart_repo_name: devzone-kyverno
+policies_chart_repo_url: https://kyverno.github.io/kyverno/
+policies_chart_version: "3.10.0"
+policies_namespace: kyverno

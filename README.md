@@ -201,6 +201,21 @@ Limites :
 - le port-forward s'appuie sur le cluster : sans cluster démarré, le rôle `access` échoue au bout de
   2 minutes d'attente sur `127.0.0.1:443`.
 
+## Exposition imposée par Traefik (Kyverno)
+
+- Rôle `policies` : Kyverno (chart épinglé 3.10.0) et la `ClusterPolicy` `restrict-service-types`, en mode
+  `Enforce` : un `Service` de type `NodePort` ou `LoadBalancer` est refusé à la création (hors
+  `kube-system` et `kyverno`). Une application s'expose par un `Ingress` (classe `traefik`) ou un `IngressRoute`.
+- Argo CD est exposé ainsi : `https://argocd.localhost` (Ingress Traefik, HTTPS terminé par Traefik,
+  `server.insecure: true` côté Argo CD).
+- Le trafic interne (une application qui appelle un `Service` du cluster) ne passe pas par Traefik : c'est voulu.
+
+Vérifier la règle :
+```bash
+kubectl --context devzone get clusterpolicy restrict-service-types
+kubectl --context devzone create service nodeport test --tcp=80   # doit être refusé
+```
+
 ## TLS local (HTTPS partout)
 
 - Rôle `certs` : cert-manager (chart épinglé v1.21.3, CRD inclus), une autorité de certification locale

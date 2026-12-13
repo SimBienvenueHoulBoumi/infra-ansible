@@ -18,3 +18,10 @@
       configs:
         params:
           application.namespaces: "{{ argocd_app_namespaces }}"
+          # Traefik termine le HTTPS : le serveur Argo CD sert en HTTP derrière lui
+          server.insecure: true
+      server:
+        ingress:
+          enabled: true
+          ingressClassName: traefik
+          hostname: "{{ argocd_host }}"
