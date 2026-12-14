@@ -11,7 +11,7 @@
   register: access_untrust
 
 - name: Régénérer les magasins modifiés
-  ansible.builtin.command: "{{ item.item.update }}"
+  ansible.builtin.command: "{{ item.item.refresh }}"
   loop: "{{ access_untrust.results | selectattr('changed') | list }}"
   loop_control:
     label: "{{ item.item.dir }}"
