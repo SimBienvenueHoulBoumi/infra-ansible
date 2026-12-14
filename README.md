@@ -289,6 +289,51 @@ Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`
   démarrer l'application, puis leurs volumes. Une base ou un dossier non vides ne sont jamais écrasés.
 - `reset.yml` retire les LaunchAgents et l'outil, mais **garde** `~/DevzoneBackups`.
 
+## Bot repowarden (natif, conseillé)
+
+Chaque nuit (`repowarden_bot_schedule`, heure UTC du cluster), une tâche planifiée du cluster (`CronJob`
+`repowarden-bot`, namespace `devzone-bots`) passe sur les dépôts GitHub où l'App du bot est installée et qui ont adopté
+repowarden (`.repowarden.conf`) :
+
+- **protection** des branches remise à jour si elle est périmée (dépôts publics, ou forfait GitHub Pro) ;
+- **migration** : PR dans le projet quand repowarden évolue (jamais de push direct) ;
+- **rapport** : issue « Rapport du bot repowarden » de `repowarden_bot_report_repo` (et journal du pod).
+
+**Conseillé, pas imposé**, à deux niveaux :
+
+| Niveau | Réglage | Effet |
+|---|---|---|
+| Plateforme | `repowarden_bot_enabled: false` (inventaire) | bot retiré du cluster au prochain `site.yml` |
+| Plateforme | `repowarden_bot_dry_run: true` | passages sans rien modifier (rapport seulement) |
+| Dépôt | `.repowarden.conf`, clé `bot` : `auto` / `pr` / `off` | protection + PR, PR seulement, ou dépôt ignoré |
+
+Un dépôt sans `.repowarden.conf` n'est jamais touché. Versions épinglées : `repowarden_bot_version` (npm),
+`repowarden_bot_base_image`, `repowarden_bot_gh_version` (archive vérifiée par empreinte). L'image est construite dans
+minikube ; le pod n'a ni droits Kubernetes ni accès entrant, et ne sort qu'en HTTPS.
+
+**Mise en place de l'App (une fois)** : tant que ses identifiants ne sont pas dans le coffre, le rôle ne l'installe
+pas et le signale (pas d'échec).
+
+1. Créer l'App : `repowarden app init --bot` (dans un dépôt quelconque, ex. `repowarden-pilote`), puis l'installer
+   sur « All repositories ».
+2. Sur la page de l'App (GitHub → *Settings → Developer settings → GitHub Apps*) : noter le **Client ID**, puis
+   *Generate a private key* (fichier `.pem` téléchargé).
+3. Les ranger dans le coffre, puis supprimer le fichier `.pem` téléchargé :
+
+   ```bash
+   ansible-vault edit inventory/group_vars/devzone/vault.yml
+   # vault_repowarden_bot_client_id: Iv23li…
+   # vault_repowarden_bot_key: |
+   #   -----BEGIN RSA PRIVATE KEY-----
+   #   …
+   ```
+
+4. `ansible-playbook site.yml --tags repowarden_bot -K`, puis un premier passage à la main :
+   `kubectl -n devzone-bots create job --from=cronjob/repowarden-bot essai`, journal :
+   `kubectl -n devzone-bots logs job/essai`.
+
+Le contrôle est dans `verify.yml` (bot présent seulement s'il est activé avec ses identifiants, dernier passage réussi).
+
 ## Vérifications (`verify.yml`)
 
 ```bash

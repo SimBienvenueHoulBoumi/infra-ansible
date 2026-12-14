@@ -4,7 +4,8 @@
 #   - routes : code attendu sans session (302 SSO, 200 public, 401 authentification de l'outil) ;
 #   - SSO de bout en bout : une connexion admin ouvre tout ; un compte sans rôle reçoit 403 partout ;
 #   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer ;
-#   - pipeline : un vrai pipeline GitLab (runner, CA, Nexus) lit une dépendance et publie un artefact.
+#   - pipeline : un vrai pipeline GitLab (runner, CA, Nexus) lit une dépendance et publie un artefact ;
+#   - bot repowarden : présent seulement s'il est activé (et ses identifiants dans le coffre), dernier passage réussi.
 #   ansible-playbook verify.yml
 - name: Vérifier la plateforme devzone
   hosts: devzone
@@ -33,3 +34,28 @@
       ansible.builtin.assert:
         that: verify_result.rc == 0
         fail_msg: "Vérifications en échec : voir le compte rendu ci-dessus."
+
+    - name: Lire le bot repowarden du cluster
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: batch/v1
+        kind: CronJob
+        namespace: "{{ repowarden_bot_namespace }}"
+        name: repowarden-bot
+      register: verify_bot
+
+    - name: Vérifier le bot repowarden (présent si activé avec identifiants, absent si désactivé, dernier passage réussi)
+      vars:
+        verify_bot_wanted: "{{ repowarden_bot_enabled and vault_repowarden_bot_client_id is defined and vault_repowarden_bot_key is defined }}"
+        verify_bot_status: "{{ (verify_bot.resources | first).status if verify_bot.resources else {} }}"
+      ansible.builtin.assert:
+        that:
+          - (verify_bot.resources | length > 0) == verify_bot_wanted
+          - >-
+            'lastScheduleTime' not in verify_bot_status
+            or verify_bot_status.lastSuccessfulTime | string >= verify_bot_status.lastScheduleTime | string
+        fail_msg: >-
+          Bot repowarden : attendu {{ 'présent' if verify_bot_wanted else 'absent' }}, trouvé
+          {{ verify_bot.resources | length }} CronJob ; dernier passage {{ verify_bot_status }}
+          (journal : kubectl -n {{ repowarden_bot_namespace }} logs job/<dernier>).
+        quiet: true
