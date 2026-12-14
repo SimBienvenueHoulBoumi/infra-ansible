@@ -2,8 +2,12 @@
 # Point d'entrée unique : installe ou met à jour tout le poste. Idempotent, relançable à volonté.
 #   ansible-playbook site.yml -K
 # Reconstruction complète depuis zéro : ansible-playbook rebuild.yml -K
-- name: Poste de développement macOS
-  hosts: devmac
+- name: Poste de développement devzone (macOS ou Linux)
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
   roles:
     # Toujours exécuté ; « --skip-tags sudo_guard » seulement pour des rôles sans droits root
     - role: sudo_guard

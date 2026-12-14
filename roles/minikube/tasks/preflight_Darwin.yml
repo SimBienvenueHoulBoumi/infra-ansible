@@ -1,10 +1,4 @@
 ---
-- name: Vérifier que la cible est macOS
-  ansible.builtin.assert:
-    that:
-      - ansible_facts['system'] == 'Darwin'
-    fail_msg: "Le rôle minikube (driver vfkit) ne s'exécute que sur macOS."
-
 - name: Lire le support de l'hyperviseur (Hypervisor.framework)
   ansible.builtin.command: sysctl -n kern.hv_support
   register: minikube_hv_support

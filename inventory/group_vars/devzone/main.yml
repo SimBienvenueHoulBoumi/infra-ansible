@@ -1,9 +1,9 @@
 ---
-# Variables du groupe devmac. Aucune valeur par défaut n'est définie dans
+# Variables du groupe devzone (macOS et Linux). Aucune valeur par défaut n'est définie dans
 # les rôles : tout ce dont un rôle a besoin est déclaré ici.
 
-# Homebrew : /opt/homebrew/bin sur Apple Silicon, /usr/local/bin sur Intel
-homebrew_bin_dir: /opt/homebrew/bin
+# Valeurs propres au système (outils, pilote minikube, services, dossiers) : vars/platform/Darwin.yml et Linux.yml,
+# chargées par chaque playbook selon ansible_facts['system'].
 
 # Classe de stockage par défaut du cluster minikube (volumes persistants)
 cluster_storage_class: standard
@@ -13,26 +13,12 @@ cluster_storage_class: standard
 # Une application s'expose sur <app>.devzone.localhost pour être couverte par le certificat.
 devzone_domain: devzone.localhost
 
-# Formules Homebrew à installer pour le rôle minikube
-minikube_brew_formulas:
-  - minikube
-  - qemu
-  - kubernetes-cli
-  - helm
-  - k9s
-  - go
-
-minikube_bin: "{{ homebrew_bin_dir }}/minikube"
-kubectl_bin: "{{ homebrew_bin_dir }}/kubectl"
-gh_bin: "{{ homebrew_bin_dir }}/gh"
+minikube_bin: "{{ tools_bin_dir }}/minikube"
+kubectl_bin: "{{ tools_bin_dir }}/kubectl"
+gh_bin: "{{ tools_bin_dir }}/gh"
 
 # Cluster minikube
 minikube_profile: devzone
-# Driver qemu en réseau interne (builtin) : minikube joint la VM par 127.0.0.1, que la
-# permission « Réseau local » de macOS ne filtre pas (vfkit passait par 192.168.64.x et bloquait).
-# Limite : pas de minikube tunnel ni d'IP LoadBalancer ; l'accès passe par un port-forward (rôle access).
-minikube_driver: qemu
-minikube_network: builtin
 # Calico applique les NetworkPolicy (isolation entre organisations). Choisi à la création du cluster.
 minikube_cni: calico
 minikube_cpus: 8
@@ -125,7 +111,6 @@ traefik_dashboard_host: "traefik.{{ devzone_domain }}"
 
 # Accès depuis le navigateur : port-forward Traefik sur 127.0.0.1 (LaunchDaemon) et entrées /etc/hosts
 access_tunnel_label: dev.devzone.traefik-forward
-access_tunnel_log: /var/log/devzone-traefik-forward.log
 access_traefik_service: traefik
 traefik_hosts:
   - "{{ portal_host }}"
@@ -263,9 +248,7 @@ nexus_secret_key_id: devzone-1
 
 # Autonomie après la mise en place : démarrage à l'ouverture de session, surveillance, sauvegardes.
 autonomy_bin_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/bin"
-autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/Library/Logs/devzone"
-autonomy_agents_dir: "{{ ansible_facts['env']['HOME'] }}/Library/LaunchAgents"
-autonomy_path: "{{ homebrew_bin_dir }}:/usr/bin:/bin:/usr/sbin:/sbin"
+autonomy_path: "{{ tools_bin_dir }}:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 autostart_label: dev.devzone.cluster
 healthcheck_label: dev.devzone.healthcheck
 healthcheck_interval_seconds: 300
@@ -340,7 +323,7 @@ backups_volumes:
 # Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
 devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
 devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
-go_bin: "{{ homebrew_bin_dir }}/go"
+go_bin: "{{ tools_bin_dir }}/go"
 # Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil
 verify_routes:
   - { url: "https://{{ portal_host }}/", code: 302 }
@@ -391,7 +374,7 @@ nexus_ci_privileges:
   - nx-repository-view-*-*-add
   - nx-repository-view-*-*-edit
 
-# Identifiants et secrets : uniquement dans le coffre chiffré (group_vars/devmac/vault.yml, ansible-vault edit).
+# Identifiants et secrets : uniquement dans le coffre chiffré (group_vars/devzone/vault.yml, ansible-vault edit).
 # Les rôles n'utilisent que ces noms ; aucune valeur sensible n'est écrite en clair, ni ici ni sur le disque.
 identity_masterkey: "{{ vault_zitadel_masterkey }}"
 identity_admin_user: "{{ vault_zitadel_admin_user }}"

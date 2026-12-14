@@ -2,7 +2,11 @@
 # Télémétrie du cluster : état de la VM, des nœuds, des pods et de la charge.
 #   ansible-playbook status.yml
 - name: État du cluster minikube
-  hosts: devmac
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
   tasks:
     - name: État de la VM et du profil
       ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"

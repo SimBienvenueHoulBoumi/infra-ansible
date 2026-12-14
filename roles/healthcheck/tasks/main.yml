@@ -12,32 +12,20 @@
     - "{{ autonomy_log_dir }}"
     - "{{ autonomy_agents_dir }}"
 
-- name: Déployer le LaunchAgent de surveillance
-  ansible.builtin.template:
-    src: healthcheck.plist.j2
-    dest: "{{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist"
-    mode: "0644"
-  register: healthcheck_plist
-
-- name: Vérifier si le LaunchAgent de surveillance est chargé
-  ansible.builtin.command: "launchctl print gui/{{ ansible_facts['user_uid'] }}/{{ healthcheck_label }}"
-  register: healthcheck_loaded
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Charger le LaunchAgent de surveillance
-  ansible.builtin.command: >-
-    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist
-  when: healthcheck_loaded.rc != 0
-  changed_when: true
-
-- name: Recharger le LaunchAgent de surveillance si sa définition a changé
-  ansible.builtin.shell: >-
-    launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ healthcheck_label }} &&
-    launchctl bootstrap gui/{{ ansible_facts['user_uid'] }} {{ autonomy_agents_dir }}/{{ healthcheck_label }}.plist
-  when: healthcheck_loaded.rc == 0 and healthcheck_plist.changed
-  changed_when: true
+- name: Surveillance périodique de la plateforme (sondes probes_periodic)
+  ansible.builtin.include_role:
+    name: background_service
+  vars:
+    background_service_state: present
+    background_service_name: "{{ healthcheck_label }}"
+    background_service_description: "Surveillance périodique de la plateforme (sondes probes_periodic)"
+    background_service_command: "{{ [probes_bin, '-config', probes_config, 'run'] + probes_periodic }}"
+    background_service_kind: interval
+    background_service_log: "{{ autonomy_log_dir }}/health.log"
+    background_service_system: false
+    background_service_restart: false
+    background_service_interval_seconds: "{{ healthcheck_interval_seconds }}"
+    background_service_hour: 0
 
 - name: Retirer les fichiers de l'ancienne surveillance en shell (remplacée par devzone-probes)
   ansible.builtin.file:

@@ -1,0 +1,19 @@
+---
+# macOS : arrêter et retirer le service (sans erreur s'il n'existe pas).
+- name: Retenir l'emplacement et le domaine launchd, pour {{ background_service_name }}
+  ansible.builtin.set_fact:
+    background_service_plist: "{{ '/Library/LaunchDaemons' if background_service_system else autonomy_agents_dir }}/{{ background_service_name }}.plist"
+    background_service_domain: "{{ 'system' if background_service_system else 'gui/' ~ ansible_facts['user_uid'] }}"
+
+- name: Arrêter le service, pour {{ background_service_name }}
+  ansible.builtin.command: "launchctl bootout {{ background_service_domain }}/{{ background_service_name }}"
+  become: "{{ background_service_system }}"
+  register: background_service_stop
+  changed_when: background_service_stop.rc == 0
+  failed_when: false
+
+- name: Supprimer la définition, pour {{ background_service_name }}
+  ansible.builtin.file:
+    path: "{{ background_service_plist }}"
+    state: absent
+  become: "{{ background_service_system }}"

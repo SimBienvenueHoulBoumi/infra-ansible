@@ -1,0 +1,31 @@
+---
+# macOS : CA locale dans le Trousseau système (rotation : les autres CA devzone du même nom sont retirées).
+- name: Lire l'empreinte de la CA locale
+  community.crypto.x509_certificate_info:
+    path: "{{ certs_ca_file }}"
+  register: access_ca_info
+
+- name: Lister les empreintes des CA devzone du Trousseau système
+  ansible.builtin.command: security find-certificate -a -Z -c "{{ certs_ca_common_name }}" /Library/Keychains/System.keychain
+  register: access_keychain
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Calculer l'empreinte attendue et les anciennes CA à retirer
+  ansible.builtin.set_fact:
+    access_ca_sha1: "{{ access_ca_info.fingerprints.sha1 | replace(':', '') | upper }}"
+    access_keychain_sha1: "{{ access_keychain.stdout | regex_findall('SHA-1 hash: ([0-9A-F]+)') }}"
+
+- name: Retirer du Trousseau les anciennes CA devzone (même nom, autre empreinte)
+  ansible.builtin.command: security delete-certificate -Z {{ item }} /Library/Keychains/System.keychain
+  loop: "{{ access_keychain_sha1 | reject('equalto', access_ca_sha1) | list }}"
+  become: true
+  changed_when: true
+
+- name: Faire confiance à la CA locale (Trousseau système)
+  ansible.builtin.command: >-
+    security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain {{ certs_ca_file }}
+  become: true
+  when: access_ca_sha1 not in access_keychain_sha1
+  changed_when: true

@@ -1,0 +1,44 @@
+---
+# macOS : LaunchAgent (session de l'utilisateur) ou LaunchDaemon (machine, root).
+- name: Retenir l'emplacement et le domaine launchd de {{ background_service_name }}
+  ansible.builtin.set_fact:
+    background_service_plist: "{{ '/Library/LaunchDaemons' if background_service_system else autonomy_agents_dir }}/{{ background_service_name }}.plist"
+    background_service_domain: "{{ 'system' if background_service_system else 'gui/' ~ ansible_facts['user_uid'] }}"
+
+- name: Déployer la définition launchd de {{ background_service_name }}
+  ansible.builtin.template:
+    src: launchd.plist.j2
+    dest: "{{ background_service_plist }}"
+    owner: "{{ 'root' if background_service_system else omit }}"
+    group: "{{ 'wheel' if background_service_system else omit }}"
+    mode: "0644"
+  become: "{{ background_service_system }}"
+  register: background_service_definition
+
+- name: Vérifier le chargement launchd, pour {{ background_service_name }}
+  ansible.builtin.command: "launchctl print {{ background_service_domain }}/{{ background_service_name }}"
+  become: "{{ background_service_system }}"
+  register: background_service_loaded
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Décharger l'ancienne définition, pour {{ background_service_name }}
+  ansible.builtin.command: "launchctl bootout {{ background_service_domain }}/{{ background_service_name }}"
+  become: "{{ background_service_system }}"
+  when: background_service_loaded.rc == 0 and background_service_definition.changed
+  register: background_service_bootout
+  changed_when: background_service_bootout.rc == 0
+  failed_when: false
+
+- name: Charger la définition, pour {{ background_service_name }}
+  ansible.builtin.command: "launchctl bootstrap {{ background_service_domain }} {{ background_service_plist }}"
+  become: "{{ background_service_system }}"
+  when: background_service_loaded.rc != 0 or background_service_definition.changed
+  changed_when: true
+
+- name: Relancer (binaire ou configuration changés), pour {{ background_service_name }}
+  ansible.builtin.command: "launchctl kickstart -k {{ background_service_domain }}/{{ background_service_name }}"
+  become: "{{ background_service_system }}"
+  when: background_service_restart and background_service_loaded.rc == 0 and not background_service_definition.changed
+  changed_when: true

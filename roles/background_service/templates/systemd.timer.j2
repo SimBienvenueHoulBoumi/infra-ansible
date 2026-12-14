@@ -1,0 +1,16 @@
+# Géré par Ansible (rôle background_service) : ne pas éditer à la main.
+[Unit]
+Description={{ background_service_description }} (minuteur)
+
+[Timer]
+{% if background_service_kind == 'interval' %}
+OnActiveSec=10
+OnUnitActiveSec={{ background_service_interval_seconds }}
+{% else %}
+OnCalendar=*-*-* {{ '%02d' | format(background_service_hour | int) }}:00:00
+# Rattrapée au démarrage si la machine était éteinte à l'heure prévue (comme launchd au réveil)
+Persistent=true
+{% endif %}
+
+[Install]
+WantedBy=timers.target

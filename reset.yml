@@ -4,7 +4,11 @@
 # (corbeille), le LaunchDaemon, le bloc /etc/hosts et la CA du Trousseau. Droits root requis.
 #   ansible-playbook reset.yml -K
 - name: Réinitialiser le poste
-  hosts: devmac
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
   tasks:
     - name: Garde-fou sudo
       ansible.builtin.import_role:

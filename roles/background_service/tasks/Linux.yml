@@ -1,0 +1,48 @@
+---
+# Linux : unités systemd --user (session de l'utilisateur) ou unité système (machine).
+- name: Retenir l'emplacement et la portée systemd de {{ background_service_name }}
+  ansible.builtin.set_fact:
+    background_service_unit_dir: "{{ '/etc/systemd/system' if background_service_system else autonomy_agents_dir }}"
+    background_service_scope: "{{ 'system' if background_service_system else 'user' }}"
+    background_service_timer: "{{ background_service_kind in ['interval', 'daily'] }}"
+
+- name: Créer le dossier des unités de {{ background_service_name }}
+  ansible.builtin.file:
+    path: "{{ background_service_unit_dir }}"
+    state: directory
+    mode: "0755"
+  when: not background_service_system
+
+- name: Déployer l'unité de service de {{ background_service_name }}
+  ansible.builtin.template:
+    src: systemd.service.j2
+    dest: "{{ background_service_unit_dir }}/{{ background_service_name }}.service"
+    mode: "0644"
+  become: "{{ background_service_system }}"
+  register: background_service_service_unit
+
+- name: Déployer le minuteur de {{ background_service_name }}
+  ansible.builtin.template:
+    src: systemd.timer.j2
+    dest: "{{ background_service_unit_dir }}/{{ background_service_name }}.timer"
+    mode: "0644"
+  become: "{{ background_service_system }}"
+  register: background_service_timer_unit
+  when: background_service_timer
+
+- name: Activer (minuteur pour les tâches périodiques), pour {{ background_service_name }}
+  ansible.builtin.systemd_service:
+    name: "{{ background_service_name }}.{{ 'timer' if background_service_timer else 'service' }}"
+    scope: "{{ background_service_scope }}"
+    daemon_reload: "{{ background_service_service_unit.changed or (background_service_timer_unit.changed if background_service_timer else false) }}"
+    enabled: true
+    state: started
+  become: "{{ background_service_system }}"
+
+- name: Relancer (définition, binaire ou configuration changés), pour {{ background_service_name }}
+  ansible.builtin.systemd_service:
+    name: "{{ background_service_name }}.service"
+    scope: "{{ background_service_scope }}"
+    state: restarted
+  become: "{{ background_service_system }}"
+  when: background_service_kind == 'daemon' and (background_service_restart or background_service_service_unit.changed)

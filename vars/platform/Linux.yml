@@ -1,0 +1,35 @@
+---
+# Linux (toute distribution systemd) : valeurs propres au système, chargées par chaque playbook (pre_tasks).
+
+# Outils en binaires officiels épinglés, empreinte vérifiée (aucune dépendance au gestionnaire de paquets)
+tools_bin_dir: "{{ ansible_facts['env']['HOME'] }}/.local/bin"
+tools_go_root: "{{ ansible_facts['env']['HOME'] }}/.local/go"
+linux_tools_versions:
+  minikube: v1.39.0
+  kubectl: v1.33.1
+  helm: v4.3.1
+  k9s: v0.60.0
+  gh: "2.92.0"
+  go: "1.26.2"
+
+# Pilote docker : pas de virtualisation requise, testable en CI. Prérequis : Docker accessible sans root
+# (appartenir au groupe docker équivaut à être root sur la machine : compromis accepté pour un poste de dev).
+minikube_driver: docker
+minikube_start_extra: []
+# Services en arrière-plan : systemd (unités --user ; unité système pour le relais des ports 80/443)
+service_manager: systemd
+autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/.local/state/devzone"
+autonomy_agents_dir: "{{ ansible_facts['env']['HOME'] }}/.config/systemd/user"
+
+# Groupe des administrateurs (sudo) selon la famille de distribution
+admin_groups: [sudo, wheel]
+# Journal du relais des ports 80/443 (service de la machine)
+access_tunnel_log: /var/log/devzone/traefik-forward.log
+
+# Magasins de certificats du système, par famille (le premier présent est utilisé)
+access_linux_trust_stores:
+  - { dir: /usr/local/share/ca-certificates, update: update-ca-certificates } # Debian, Ubuntu
+  - { dir: /etc/pki/ca-trust/source/anchors, update: update-ca-trust extract } # Fedora, RHEL
+  - { dir: /etc/pki/trust/anchors, update: update-ca-certificates } # openSUSE
+  - { dir: /etc/ca-certificates/trust-source/anchors, update: update-ca-trust } # Arch
+access_ca_trust_name: devzone-ca.crt

@@ -1,0 +1,59 @@
+---
+# Linux (toute distribution) : CA locale copiée sous un nom fixe dans le magasin de certificats détecté (une
+# nouvelle CA remplace l'ancienne), puis magasin régénéré. Les navigateurs Linux (Chrome, Chromium) lisent leur
+# propre base NSS : la CA y est aussi importée si certutil est présent.
+- name: Repérer le magasin de certificats du système
+  ansible.builtin.stat:
+    path: "{{ item.dir }}"
+  loop: "{{ access_linux_trust_stores }}"
+  loop_control:
+    label: "{{ item.dir }}"
+  register: access_trust_dirs
+
+- name: Retenir le premier magasin présent
+  ansible.builtin.set_fact:
+    access_trust_store: "{{ (access_trust_dirs.results | selectattr('stat.exists') | map(attribute='item') | list)[0] }}"
+  when: access_trust_dirs.results | selectattr('stat.exists') | list | length > 0
+
+- name: Exiger un magasin de certificats connu
+  ansible.builtin.assert:
+    that: access_trust_store is defined
+    fail_msg: >-
+      Aucun magasin de certificats connu ({{ access_linux_trust_stores | map(attribute='dir') | join(', ') }}) :
+      installer le paquet ca-certificates de la distribution.
+
+- name: Copier la CA locale dans le magasin du système
+  ansible.builtin.copy:
+    src: "{{ certs_ca_file }}"
+    dest: "{{ access_trust_store.dir }}/{{ access_ca_trust_name }}"
+    remote_src: true
+    owner: root
+    mode: "0644"
+  become: true
+  register: access_trust_copy
+
+- name: Régénérer le magasin de certificats du système
+  ansible.builtin.command: "{{ access_trust_store.update }}"
+  become: true
+  when: access_trust_copy.changed # noqa: no-handler (régénération immédiate, avant la suite du rôle)
+  changed_when: true
+
+- name: Chercher certutil (base NSS des navigateurs)
+  ansible.builtin.command: which certutil
+  register: access_certutil
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Créer la base NSS de l'utilisateur
+  ansible.builtin.file:
+    path: "{{ ansible_facts['env']['HOME'] }}/.pki/nssdb"
+    state: directory
+    mode: "0700"
+  when: access_certutil.rc == 0
+
+- name: Importer la CA locale dans la base NSS (Chrome, Chromium)
+  ansible.builtin.command: >-
+    certutil -d sql:{{ ansible_facts['env']['HOME'] }}/.pki/nssdb -A -t "C,," -n devzone-ca -i {{ certs_ca_file }}
+  when: access_certutil.rc == 0 and access_trust_copy.changed
+  changed_when: true

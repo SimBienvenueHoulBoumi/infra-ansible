@@ -1,0 +1,25 @@
+---
+# Linux : retirer la CA locale du magasin du système et de la base NSS (sans erreur si absente).
+- name: Retirer la CA locale des magasins de certificats connus
+  ansible.builtin.file:
+    path: "{{ item.dir }}/{{ access_ca_trust_name }}"
+    state: absent
+  loop: "{{ access_linux_trust_stores }}"
+  loop_control:
+    label: "{{ item.dir }}"
+  become: true
+  register: access_untrust
+
+- name: Régénérer les magasins modifiés
+  ansible.builtin.command: "{{ item.item.update }}"
+  loop: "{{ access_untrust.results | selectattr('changed') | list }}"
+  loop_control:
+    label: "{{ item.item.dir }}"
+  become: true
+  changed_when: true
+
+- name: Retirer la CA locale de la base NSS
+  ansible.builtin.command: "certutil -d sql:{{ ansible_facts['env']['HOME'] }}/.pki/nssdb -D -n devzone-ca"
+  register: access_nss_remove
+  changed_when: access_nss_remove.rc == 0
+  failed_when: false
