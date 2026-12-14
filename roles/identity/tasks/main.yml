@@ -88,7 +88,7 @@
               name: zitadel-db-app
 
 - name: Restaurer la base Zitadel si elle est vide et sauvegardée (après une reconstruction)
-  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db zitadel-db"
+  ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} restore db {{ identity_backup_name }}"
   register: identity_restore
   changed_when: identity_restore.stdout == 'restauré'
 

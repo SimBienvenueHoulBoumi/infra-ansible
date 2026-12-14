@@ -18,8 +18,8 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `local_ca` | CA locale créée sur le Mac (`~/.devzone/ca`, persistante), installée dans la VM par minikube |
 | `minikube` | VM qemu (réseau `builtin`, 24 Go, 8 cœurs, 100 Go), CNI **Calico** (les `NetworkPolicy` s'appliquent), metrics-server, outils Homebrew |
 | `traefik` | ingress unique, HTTP redirigé vers HTTPS, journal d'accès, dashboard |
-| `cluster_dns` | `*.devzone.localhost` résolu vers Traefik dans les pods (CoreDNS) et dans la VM (DaemonSet `/etc/hosts`) |
-| `certs` | cert-manager signe avec la CA locale, certificat `*.devzone.localhost` (réémis si la CA change) |
+| `cluster_dns` | `*.devzone.internal` résolu vers Traefik dans les pods (CoreDNS) et dans la VM (DaemonSet `/etc/hosts`) |
+| `certs` | cert-manager signe avec la CA locale, certificat `*.devzone.internal` (réémis si la CA change) |
 | `policies` | Kyverno : `Service` `NodePort` / `LoadBalancer` refusés |
 | `portal` | portail Homepage, découverte automatique des routes |
 | `access` | port-forward Traefik sur `127.0.0.1:80/443`, `/etc/hosts`, CA dans le Trousseau |
@@ -36,9 +36,9 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `healthcheck` | surveillance toutes les 5 min, notification macOS en cas de panne ou de retour |
 | `backups` | sauvegarde quotidienne des 3 bases et des volumes Harbor et Nexus dans `~/DevzoneBackups` |
 
-Adresses après installation : `https://devzone.localhost` (portail), `https://argocd.devzone.localhost`,
-`https://traefik.devzone.localhost`, `https://zitadel.devzone.localhost/ui/console`,
-`https://harbor.devzone.localhost` (connexion par Zitadel), `https://nexus.devzone.localhost`.
+Adresses après installation : `https://devzone.internal` (portail), `https://argocd.devzone.internal`,
+`https://traefik.devzone.internal`, `https://zitadel.devzone.internal/ui/console`,
+`https://harbor.devzone.internal` (connexion par Zitadel), `https://nexus.devzone.internal`.
 
 ## Structure
 
@@ -131,7 +131,7 @@ Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli`
 ## Traefik et accès depuis le navigateur
 
 - Rôle `traefik` : Traefik 43.2.0 (chart épinglé), service `ClusterIP`, classe d'ingress par défaut,
-  dashboard sur `traefik.devzone.localhost`, journal d'accès actif (une ligne par requête, en-têtes exclus) :
+  dashboard sur `traefik.devzone.internal`, journal d'accès actif (une ligne par requête, en-têtes exclus) :
   `kubectl --context devzone -n traefik logs deploy/traefik -f`.
 - Rôle `access` (macOS, droits root) :
   - installe un LaunchDaemon `dev.devzone.traefik-forward` qui garde
@@ -159,7 +159,7 @@ Limites :
 - Rôle `policies` : Kyverno (chart épinglé 3.10.0) et la `ValidatingPolicy` `restrict-service-types`
   (format CEL, seul accepté par Kyverno 1.20), en mode `Deny` : un `Service` de type `NodePort` ou `LoadBalancer` est refusé à la création (hors
   `kube-system` et `kyverno`). Une application s'expose par un `Ingress` (classe `traefik`) ou un `IngressRoute`.
-- Argo CD est exposé ainsi : `https://argocd.devzone.localhost` (Ingress Traefik, HTTPS terminé par Traefik,
+- Argo CD est exposé ainsi : `https://argocd.devzone.internal` (Ingress Traefik, HTTPS terminé par Traefik,
   `server.insecure: true` côté Argo CD).
 - Le trafic interne (une application qui appelle un `Service` du cluster) ne passe pas par Traefik : c'est voulu.
 
@@ -171,7 +171,7 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 
 ## Portail des services (Homepage)
 
-- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://devzone.localhost`. Il liste les applications
+- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://devzone.internal`. Il liste les applications
   exposées par un `Ingress` ou un `IngressRoute`, avec un lien cliquable vers chacune.
 - **Automatique** : une règle Kyverno (`MutatingPolicy` `homepage-auto-discovery`) ajoute
   `gethomepage.dev/enabled: "true"` à tout nouvel `Ingress` / `IngressRoute`, avec le namespace comme
@@ -191,7 +191,7 @@ kubectl --context devzone create service nodeport test --tcp=80   # doit être r
 
 Installé par le rôle `identity` de `site.yml` (`--tags identity` pour le relancer seul).
 
-- **Zitadel** (chart épinglé 10.5.0, Zitadel v4.19.2) sur `https://zitadel.devzone.localhost`, console sur
+- **Zitadel** (chart épinglé 10.5.0, Zitadel v4.19.2) sur `https://zitadel.devzone.internal`, console sur
   `/ui/console`, interface de connexion sur `/ui/v2/login`, derrière Traefik (HTTP/2 `h2c`).
 - **PostgreSQL** géré par l'opérateur **CloudNativePG** (chart épinglé 0.30.0), une instance, 5 Gi.
   Le PostgreSQL de Bitnami n'est pas utilisé : ses images à jour ne sont plus publiées librement.
@@ -237,10 +237,10 @@ Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'u
 
 ## Registre Harbor utilisable par le cluster
 
-- Les pods tirent directement leurs images de Harbor : `image: harbor.devzone.localhost/<projet>/<image>:<tag>`.
+- Les pods tirent directement leurs images de Harbor : `image: harbor.devzone.internal/<projet>/<image>:<tag>`.
 - Trois briques le rendent possible, toutes posées par `site.yml` :
   1. la CA locale est installée dans la VM par minikube au démarrage (`~/.minikube/certs`) ;
-  2. le DaemonSet `devzone-node-hosts` fait pointer `harbor.devzone.localhost` vers Traefik dans la VM ;
+  2. le DaemonSet `devzone-node-hosts` fait pointer `harbor.devzone.internal` vers Traefik dans la VM ;
   3. Traefik accepte les envois longs (délai de lecture porté à 600 s pour les grosses couches).
 - Harbor fait confiance à la CA locale (`caBundleSecretName`) et joint Zitadel par la réécriture CoreDNS.
 - Connexion : bouton « Zitadel » de la page de connexion (comptes créés à la première connexion).
@@ -258,7 +258,7 @@ Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'u
   clé par défaut commune à toutes les installations.
 - Contrat de licence de l'édition Community accepté par décision explicite (`nexus_accept_eula: true`) : sans lui,
   Nexus bloque le registre Docker et l'accès aux dépôts (403).
-- Registre Docker par routage par chemin : `nexus.devzone.localhost/docker-hosted/<image>` (publication, écriture
+- Registre Docker par routage par chemin : `nexus.devzone.internal/docker-hosted/<image>` (publication, écriture
   unique), `docker-proxy` (cache de Docker Hub), `docker-group` (les deux). `/v2` est exposé sans SSO.
 - Proxys Go (`go-proxy`) et Composer pour PHP (`composer-proxy`).
 - Compte de service `gitlab-ci` (identifiants dans le coffre) : lit et publie, ne supprime jamais.
@@ -305,7 +305,7 @@ Rôles `gitlab` puis `gitlab_runner`, en fin de `site.yml` :
 
 - image Omnibus `gitlab/gitlab-ce:19.6.3-ce.0` en StatefulSet (volumes de configuration et de données), base
   CloudNativePG (extensions `pg_trgm` et `btree_gist` créées à l'initialisation par le superutilisateur, GitLab n'a
-  aucun droit superutilisateur), derrière Traefik sur `https://gitlab.devzone.localhost` ;
+  aucun droit superutilisateur), derrière Traefik sur `https://gitlab.devzone.internal` ;
 - configuration Omnibus (secrets inclus) dans un secret Kubernetes ; CA locale recopiée dans le volume de
   configuration par un conteneur d'initialisation (Omnibus doit pouvoir déplacer ce fichier) ;
 - connexion par Zitadel (OIDC) dans un projet Zitadel dédié avec vérification de rôle : sans le rôle `gitlab-user`,
@@ -375,32 +375,38 @@ ansible-vault view inventory/group_vars/devmac/vault.yml | grep zitadel_admin # 
 
 | Service | Adresse | Identifiant | Mot de passe |
 |---|---|---|---|
-| Portail (liens de tous les services) | https://devzone.localhost | connexion Zitadel | connexion Zitadel |
-| Zitadel (comptes, rôles) | https://zitadel.devzone.localhost/ui/console | `vault_zitadel_admin_user` suivi de `@devzone.zitadel.devzone.localhost` | `vault_zitadel_admin_password` |
-| GitLab | https://gitlab.devzone.localhost | connexion Zitadel automatique ; secours local (`/users/sign_in?auto_sign_in=false`) : `vault_gitlab_root_user` | `vault_gitlab_root_password` |
-| Harbor | https://harbor.devzone.localhost | bouton « Login via OIDC » ; ou local : `vault_harbor_admin_user` | `vault_harbor_admin_password` |
-| Nexus | https://nexus.devzone.localhost | connexion Zitadel (rôle `nexus`) ; compte local : `vault_nexus_admin_user` | connexion Zitadel ; compte local : `vault_nexus_admin_password` |
+| Portail (liens de tous les services) | https://devzone.internal | connexion Zitadel | connexion Zitadel |
+| Zitadel (comptes, rôles) | https://zitadel.devzone.internal/ui/console | `vault_zitadel_admin_user` suivi de `@devzone.zitadel.devzone.internal` | `vault_zitadel_admin_password` |
+| GitLab | https://gitlab.devzone.internal | connexion Zitadel automatique ; secours local (`/users/sign_in?auto_sign_in=false`) : `vault_gitlab_root_user` | `vault_gitlab_root_password` |
+| Harbor | https://harbor.devzone.internal | bouton « Login via OIDC » ; ou local : `vault_harbor_admin_user` | `vault_harbor_admin_password` |
+| Nexus | https://nexus.devzone.internal | connexion Zitadel (rôle `nexus`) ; compte local : `vault_nexus_admin_user` | connexion Zitadel ; compte local : `vault_nexus_admin_password` |
 | Nexus, compte de la CI | (variables CI de GitLab) | `vault_nexus_ci_user` | `vault_nexus_ci_password` |
-| Argo CD | https://argocd.devzone.localhost | bouton « Zitadel » (rôle `argocd-admin` ou `argocd-lecture`) | connexion Zitadel ; compte `admin` local désactivé (secours : `argocd admin` avec le kubeconfig) |
-| Traefik (tableau de bord) | https://traefik.devzone.localhost/dashboard/ | connexion Zitadel | connexion Zitadel |
+| Argo CD | https://argocd.devzone.internal | bouton « Zitadel » (rôle `argocd-admin` ou `argocd-lecture`) | connexion Zitadel ; compte `admin` local désactivé (secours : `argocd admin` avec le kubeconfig) |
+| Traefik (tableau de bord) | https://traefik.devzone.internal/dashboard/ | connexion Zitadel | connexion Zitadel |
 
 **Connexion à Zitadel** : l'identifiant est le **nom complet**, avec le domaine de l'organisation
-(`<vault_zitadel_admin_user>@devzone.zitadel.devzone.localhost`). Un nom court seul est refusé (« Utilisateur
+(`<vault_zitadel_admin_user>@devzone.zitadel.devzone.internal`). Un nom court seul est refusé (« Utilisateur
 non trouvé »).
 
-**Connexion unique** : une seule connexion Zitadel ouvre une session (cookie sur tout `.devzone.localhost`)
+**Connexion unique** : une seule connexion Zitadel ouvre une session (cookie sur tout `.devzone.internal`)
 valable pour tous les services auxquels le compte a droit (rôles du projet Zitadel `devzone`, variable
 `identity_project`). Détail par service et ajout d'un service : section « Connexion unique (Zitadel) ».
 
 
 ## TLS local (HTTPS partout)
 
-Toutes les URL sont sous `devzone.localhost` (variable `devzone_domain`). Un certificat joker
-`*.localhost` est refusé par macOS et les navigateurs (joker directement sous un TLD) : une application
-doit donc s'exposer sur `<app>.devzone.localhost` pour être couverte par le certificat.
+Toutes les URL sont sous `devzone.internal` (variable `devzone_domain`) : `.internal` est réservé aux réseaux
+privés, résolu par `/etc/hosts` sur le poste et par CoreDNS dans le cluster. Un certificat joker placé directement
+sous un TLD est refusé par macOS et les navigateurs : une application s'expose donc sur `<app>.devzone.internal`
+pour être couverte par le certificat `*.devzone.internal`.
+
+Pourquoi pas `.localhost` (utilisé jusqu'au 14/12/2026) : curl et git résolvent tout nom `*.localhost` en
+`127.0.0.1` sans interroger le DNS (RFC 6761). Dans un pod, `127.0.0.1` est le pod lui-même : les jobs CI ne
+joignaient ni GitLab ni Nexus. Changer de domaine impose une reconstruction (`rebuild.yml -K`) : l'instance
+Zitadel est liée à son domaine, elle repart à neuf (sauvegarde propre au domaine, `identity_backup_name`).
 
 - Rôle `certs` : cert-manager (chart épinglé v1.21.3, CRD inclus), une autorité de certification locale
-  (`devzone local CA`), et un certificat wildcard pour `*.devzone.localhost` et `devzone.localhost`, servi par Traefik
+  (`devzone local CA`), et un certificat wildcard pour `*.devzone.internal` et `devzone.internal`, servi par Traefik
   comme certificat par défaut (`TLSStore`).
 - Traefik redirige `http://` vers `https://` (301).
 - Rôle `access` : copie la CA dans `~/.devzone/local-ca.pem` et l'ajoute au Trousseau système

@@ -8,10 +8,11 @@
 # Classe de stockage par défaut du cluster minikube (volumes persistants)
 cluster_storage_class: standard
 
-# Domaine de base de toutes les URL du poste. Un niveau sous .localhost est obligatoire :
-# macOS et les navigateurs refusent un certificat joker placé directement sous un TLD (*.localhost).
-# Une application s'expose sur <app>.devzone.localhost pour être couverte par le certificat.
-devzone_domain: devzone.localhost
+# Domaine de base de toutes les URL. .internal est réservé aux réseaux privés : résolu par /etc/hosts sur le poste
+# et par CoreDNS dans le cluster. (.localhost est abandonné : curl et git résolvent tout *.localhost en 127.0.0.1
+# sans DNS, donc les jobs CI ne joignaient aucun service.) Un niveau sous le TLD reste obligatoire : macOS refuse
+# un certificat joker placé directement sous un TLD. Une application s'expose sur <app>.devzone.internal.
+devzone_domain: devzone.internal
 
 minikube_bin: "{{ tools_bin_dir }}/minikube"
 kubectl_bin: "{{ tools_bin_dir }}/kubectl"
@@ -177,7 +178,7 @@ operator_namespace: devzone-system
 operator_zitadel_user: devzone-org-operator
 operator_token_secret: devzone-org-operator-zitadel
 
-# Résolution interne : *.devzone.localhost → service Traefik, pour les pods (CoreDNS) et pour la VM
+# Résolution interne : *.devzone.internal → service Traefik, pour les pods (CoreDNS) et pour la VM
 # (DaemonSet qui tient /etc/hosts à jour : le moteur de conteneurs tire alors les images de Harbor).
 cluster_dns_traefik_service: traefik.traefik.svc.cluster.local
 cluster_dns_node_image: busybox:1.37.0
@@ -192,6 +193,10 @@ harbor_registry_storage: 20Gi
 harbor_db_storage: 5Gi
 # Projet Zitadel commun aux applications de la plateforme (clients OIDC)
 identity_project: devzone
+# Dossier de sauvegarde de Zitadel propre au domaine : une instance Zitadel est liée à son domaine public ; après un
+# changement de domaine, aucune sauvegarde de l'ancien n'est restaurée (Zitadel repart à neuf, tout ce qu'il contient
+# est recréé par Ansible), et les sauvegardes de l'ancien domaine restent intactes.
+identity_backup_name: "zitadel-db-{{ devzone_domain | replace('.', '-') }}"
 
 # Nexus Repository Community Edition : bibliothèques Maven, npm, PyPI (Harbor gère les images et charts).
 # Limites de la CE : pas de SSO natif, plafonds d'usage (composants et requêtes par jour).
@@ -208,7 +213,7 @@ nexus_memory_request: 3Gi
 nexus_memory_limit: 4Gi
 # Dépôts Nexus, déclarés un par un. kind : proxy (cache d'un registre public), hosted (publication, écriture
 # unique : une version publiée n'est jamais écrasée) ou group (adresse unique à donner aux outils).
-# Docker : routage par chemin (image nexus.devzone.localhost/<dépôt>/<image>), recommandé par Sonatype.
+# Docker : routage par chemin (image nexus.devzone.internal/<dépôt>/<image>), recommandé par Sonatype.
 nexus_repositories:
   - { name: maven-proxy, format: maven, kind: proxy, remote: "https://repo1.maven.org/maven2/" }
   - { name: maven-hosted, format: maven, kind: hosted }
@@ -316,7 +321,7 @@ backups_databases:
     cluster: zitadel-db
     db: zitadel
     owner: "{{ identity_db_user }}"
-    name: zitadel-db
+    name: "{{ identity_backup_name }}"
     secrets: [iam-admin-pat]
   - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
   - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
