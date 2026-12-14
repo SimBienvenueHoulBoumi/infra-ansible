@@ -39,6 +39,24 @@
   changed_when: true
   no_log: true
 
+- name: Protéger par défaut la branche principale des nouveaux projets (conseillé, modifiable par groupe et projet)
+  # Valeur par défaut de l'instance seulement : chaque groupe ou projet peut la changer. Les clés absentes de
+  # l'inventaire ne sont pas touchées ; la comparaison porte sur les seules clés gérées.
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/application/settings"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { default_branch_protection_defaults: "{{ gitlab_default_branch_protection }}" }
+  when:
+    - gitlab_default_branch_protection_managed
+    - >-
+      gitlab_settings.json.default_branch_protection_defaults
+      != (gitlab_settings.json.default_branch_protection_defaults | combine(gitlab_default_branch_protection))
+  changed_when: true
+  no_log: true
+
 # --- Intégration GitLab ↔ Nexus : variables CI/CD de l'instance -------------------------------------------------
 
 - name: Lire les variables CI/CD de l'instance

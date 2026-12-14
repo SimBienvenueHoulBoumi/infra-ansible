@@ -490,3 +490,14 @@ access_forward_interval: 15s
 access_forward_start_grace: 20s
 access_forward_failures: 3
 portforward_label: dev.devzone.portforward
+
+# Protection par défaut de la branche principale des nouveaux projets GitLab (conseillée, pas imposée) : chaque
+# groupe ou projet peut la changer (Settings → Repository). « Entièrement protégée après le premier push » : un
+# développeur peut pousser le contenu initial, ensuite seuls les mainteneurs poussent et fusionnent, jamais de
+# push forcé. false : Ansible ne gère plus ce réglage (il laisse la valeur en place).
+gitlab_default_branch_protection_managed: true
+gitlab_default_branch_protection:
+  allowed_to_push: [access_level: 40]
+  allowed_to_merge: [access_level: 40]
+  allow_force_push: false
+  developer_can_initial_push: true
