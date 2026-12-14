@@ -1,0 +1,88 @@
+---
+- name: Créer le dossier de construction de l'image du bot
+  ansible.builtin.file:
+    path: "{{ repowarden_bot_build_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Télécharger gh (empreinte vérifiée)
+  vars:
+    repowarden_bot_gh_release: "https://github.com/cli/cli/releases/download/v{{ repowarden_bot_gh_version }}"
+    repowarden_bot_gh_archive: "gh_{{ repowarden_bot_gh_version }}_linux_{{ repowarden_bot_arch }}.tar.gz"
+  ansible.builtin.get_url:
+    url: "{{ repowarden_bot_gh_release }}/{{ repowarden_bot_gh_archive }}"
+    checksum: "sha256:{{ repowarden_bot_gh_release }}/gh_{{ repowarden_bot_gh_version }}_checksums.txt"
+    dest: "{{ repowarden_bot_build_dir }}/{{ repowarden_bot_gh_archive }}"
+    mode: "0600"
+
+- name: Compiler devzonectl pour le nœud du cluster (Linux)
+  ansible.builtin.command:
+    cmd: "{{ go_bin }} build -trimpath -o {{ repowarden_bot_build_dir }}/devzonectl ./cmd/devzonectl"
+    chdir: "{{ playbook_dir }}/tools/devzonectl"
+  environment:
+    CGO_ENABLED: "0"
+    GOOS: linux
+    GOARCH: "{{ repowarden_bot_arch }}"
+  changed_when: false
+
+- name: Écrire le Dockerfile du bot
+  ansible.builtin.template:
+    src: Dockerfile.j2
+    dest: "{{ repowarden_bot_build_dir }}/Dockerfile"
+    mode: "0600"
+  register: repowarden_bot_dockerfile
+
+- name: Lire l'empreinte de devzonectl
+  ansible.builtin.stat:
+    path: "{{ repowarden_bot_build_dir }}/devzonectl"
+    checksum_algorithm: sha256
+  register: repowarden_bot_devzonectl
+
+- name: Calculer l'image (version de repowarden, empreinte du code et du Dockerfile)
+  ansible.builtin.set_fact:
+    repowarden_bot_image: >-
+      repowarden-bot:{{ repowarden_bot_version }}-{{
+      ((repowarden_bot_devzonectl.stat.checksum ~ repowarden_bot_dockerfile.checksum) | hash('sha256'))[:12] }}
+
+- name: Lister les images présentes dans minikube
+  ansible.builtin.command: "{{ minikube_bin }} image ls -p {{ minikube_profile }}"
+  register: repowarden_bot_images
+  changed_when: false
+  check_mode: false
+
+- name: Construire l'image du bot dans minikube (seulement si elle a changé)
+  ansible.builtin.command: >-
+    {{ minikube_bin }} image build -p {{ minikube_profile }} -t {{ repowarden_bot_image }} {{ repowarden_bot_build_dir }}
+  when: repowarden_bot_images.stdout is not search(repowarden_bot_image)
+  changed_when: true
+
+- name: Créer le namespace du bot
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ repowarden_bot_namespace }}"
+        labels:
+          pod-security.kubernetes.io/enforce: restricted
+
+- name: Ranger les identifiants de l'App du bot (coffre → secret)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: repowarden-bot-app
+        namespace: "{{ repowarden_bot_namespace }}"
+      type: Opaque
+      stringData:
+        client-id: "{{ vault_repowarden_bot_client_id }}"
+        key.pem: "{{ vault_repowarden_bot_key }}"
+  no_log: true
+
+- name: Appliquer la tâche planifiée et son isolement réseau
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ lookup('ansible.builtin.template', 'cronjob.yaml.j2') | ansible.builtin.from_yaml_all | list }}"

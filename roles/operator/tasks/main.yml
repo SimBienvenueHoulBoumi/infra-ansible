@@ -1,6 +1,7 @@
 ---
 # Opérateur d'organisations : chaque organisation Zitadel reçoit automatiquement son espace isolé.
-# 1. Code source à jour (dépôt Git), image construite dans minikube, étiquetée par commit.
+# 1. Code source à la version épinglée (operator_version, un tag), image construite dans minikube, étiquetée par
+#    version et commit.
 # 2. Compte machine Zitadel dédié, rôle d'instance en lecture seule (IAM_OWNER_VIEWER), jeton en secret.
 # 3. Manifestes de l'opérateur appliqués, image et exclusion de l'organisation plateforme injectées.
 
@@ -10,11 +11,13 @@
     dest: "{{ operator_src_dir }}"
     version: "{{ operator_version }}"
     accept_newhostkey: true
+    depth: 1
+    single_branch: true
   register: operator_git
 
-- name: Calculer l'image à déployer (étiquette = commit)
+- name: Calculer l'image à déployer (étiquette = version et commit)
   ansible.builtin.set_fact:
-    operator_image: "{{ operator_image_name }}:{{ operator_git.after[:12] }}"
+    operator_image: "{{ operator_image_name }}:{{ operator_version }}-{{ operator_git.after[:12] }}"
 
 - name: Lister les images présentes dans minikube
   ansible.builtin.command: "{{ minikube_bin }} image ls -p {{ minikube_profile }}"

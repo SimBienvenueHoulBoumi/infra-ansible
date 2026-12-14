@@ -1,0 +1,31 @@
+---
+# Bot repowarden natif : une tâche planifiée du cluster (CronJob) tient à jour les dépôts GitHub où son App est
+# installée (protection, PR de migration, rapport en issue). Conseillé, pas imposé : repowarden_bot_enabled: false
+# le retire ; sans identifiants dans le coffre, il n'est pas installé (message, pas d'échec).
+
+- name: Retirer le bot désactivé
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    api_version: v1
+    kind: Namespace
+    name: "{{ repowarden_bot_namespace }}"
+    state: absent
+    wait: true
+  when: not repowarden_bot_enabled
+
+- name: Installer le bot
+  ansible.builtin.include_tasks:
+    file: install.yml
+  when:
+    - repowarden_bot_enabled
+    - vault_repowarden_bot_client_id is defined
+    - vault_repowarden_bot_key is defined
+
+- name: Signaler le bot activé sans identifiants
+  ansible.builtin.debug:
+    msg: >-
+      Bot repowarden activé mais non installé : vault_repowarden_bot_client_id et vault_repowarden_bot_key absents
+      du coffre (README, section « Bot repowarden »). Pour ne plus le proposer : repowarden_bot_enabled: false.
+  when:
+    - repowarden_bot_enabled
+    - vault_repowarden_bot_client_id is not defined or vault_repowarden_bot_key is not defined

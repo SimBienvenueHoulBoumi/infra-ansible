@@ -1,0 +1,12 @@
+# Image du bot repowarden (construite dans minikube par le rôle repowarden_bot ; versions épinglées dans l'inventaire)
+FROM {{ repowarden_bot_base_image }}
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends git ca-certificates \
+ && rm -rf /var/lib/apt/lists/*
+# gh : archive vérifiée par empreinte (sommes officielles) avant la construction ; ADD l'extrait
+ADD gh_{{ repowarden_bot_gh_version }}_linux_{{ repowarden_bot_arch }}.tar.gz /opt/
+RUN ln -s /opt/gh_{{ repowarden_bot_gh_version }}_linux_{{ repowarden_bot_arch }}/bin/gh /usr/local/bin/gh
+RUN npm install -g repowarden@{{ repowarden_bot_version }} && npm cache clean --force
+COPY devzonectl /usr/local/bin/devzonectl
+USER 1000:1000
+ENTRYPOINT ["/usr/local/bin/devzonectl", "repowarden-bot"]

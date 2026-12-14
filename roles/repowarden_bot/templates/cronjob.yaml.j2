@@ -1,0 +1,80 @@
+# Sortie seulement : DNS du cluster et HTTPS (API GitHub, clones). Aucune entrée. Appliqué par Calico.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: repowarden-bot-sortie-https
+  namespace: {{ repowarden_bot_namespace }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: repowarden-bot }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - ports:
+        - { protocol: TCP, port: 443 }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: repowarden-bot
+  namespace: {{ repowarden_bot_namespace }}
+spec:
+  schedule: "{{ repowarden_bot_schedule }}"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app.kubernetes.io/name: repowarden-bot }
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: bot
+              image: {{ repowarden_bot_image }}
+              imagePullPolicy: Never
+              env:
+                - { name: HOME, value: /travail/home }
+                - { name: REPOWARDEN_BOT_WORKDIR, value: /travail }
+                - { name: REPOWARDEN_BOT_KEY_FILE, value: /app/key.pem }
+                - { name: REPOWARDEN_BOT_OWNER, value: "{{ repowarden_bot_owner }}" }
+                - { name: REPOWARDEN_BOT_REPORT_REPO, value: "{{ repowarden_bot_report_repo }}" }
+                - { name: REPOWARDEN_BOT_DRY_RUN, value: "{{ repowarden_bot_dry_run | string | lower }}" }
+                - name: REPOWARDEN_BOT_CLIENT_ID
+                  valueFrom:
+                    secretKeyRef: { name: repowarden-bot-app, key: client-id }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 100m, memory: 256Mi }
+                limits: { memory: 1Gi }
+              volumeMounts:
+                - { name: app, mountPath: /app, readOnly: true }
+                - { name: travail, mountPath: /travail }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: app
+              secret:
+                secretName: repowarden-bot-app
+                items: [{ key: key.pem, path: key.pem, mode: 0440 }]
+            - name: travail
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}

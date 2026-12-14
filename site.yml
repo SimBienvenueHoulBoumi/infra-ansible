@@ -52,6 +52,9 @@
       tags: [healthcheck]
     - role: backups
       tags: [backups]
+    # Bot repowarden (conseillé, désactivable : repowarden_bot_enabled)
+    - role: repowarden_bot
+      tags: [repowarden_bot]
     # En dernier : le plus lourd ; un échec ne bloque ni le démarrage auto, ni la surveillance, ni les sauvegardes
     - role: gitlab
       tags: [gitlab]

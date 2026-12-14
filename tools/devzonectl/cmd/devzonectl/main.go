@@ -5,6 +5,7 @@
 //	devzonectl -config … restore db <nom>           # seulement si la base est vide
 //	devzonectl -config … restore files <nom>        # seulement si le dossier est vide
 //	devzonectl -config … verify routes|sso|backups|nexus|pipeline|all
+//	devzonectl repowarden-bot                     # passage du bot repowarden (CronJob du cluster, sans -config)
 package main
 
 import (
@@ -21,9 +22,11 @@ import (
 
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/backup"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/config"
+	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/ghapp"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/httpx"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/kube"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/notify"
+	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/rwbot"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/verify"
 )
 
@@ -40,7 +43,16 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : backup | restore db <nom> | restore files <nom> [--merge] | verify routes|sso|backups|nexus|pipeline|all")
+		return errors.New("commande attendue : repowarden-bot | backup | restore db <nom> | restore files <nom> [--merge] | verify routes|sso|backups|nexus|pipeline|all")
+	}
+	if args[0] == "repowarden-bot" {
+		// Dans le pod du bot : configuration par l'environnement, pas de fichier devzonectl.yaml
+		botCfg, err := rwbot.FromEnv(os.Getenv)
+		if err != nil {
+			return err
+		}
+		gh := &ghapp.Client{BaseURL: "https://api.github.com", HTTP: &http.Client{Timeout: 30 * time.Second}}
+		return rwbot.Run(ctx, botCfg, gh, rwbot.OSExec, os.Stdout, time.Now())
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {

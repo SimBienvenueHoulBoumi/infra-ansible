@@ -171,8 +171,10 @@ identity_chart_version: "10.5.0"
 
 # Opérateur d'organisations (Zitadel → espace isolé par organisation dans le cluster)
 operator_repo_url: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
-operator_version: main
-operator_src_dir: "{{ playbook_dir }}/../devzone-org-operator"
+# Version épinglée (tag) : une version de la plateforme fige la version de l'opérateur (retour arrière possible).
+# Sources récupérées à part (jamais dans le dossier de travail du dépôt de l'opérateur).
+operator_version: v0.1.0
+operator_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-org-operator"
 operator_image_name: devzone-org-operator
 operator_namespace: devzone-system
 operator_zitadel_user: devzone-org-operator
@@ -490,6 +492,23 @@ access_forward_interval: 15s
 access_forward_start_grace: 20s
 access_forward_failures: 3
 portforward_label: dev.devzone.portforward
+
+# Bot repowarden (natif dans le cluster) : chaque nuit, il tient à jour les dépôts où son App GitHub est installée
+# et qui ont adopté repowarden (.repowarden.conf) : protection des branches, PR de migration, rapport en issue.
+# Fortement conseillé, pas obligatoire : false le retire du cluster au prochain déploiement. Chaque dépôt garde
+# aussi son choix (.repowarden.conf, clé bot : auto | pr | off).
+# Identifiants dans le coffre : vault_repowarden_bot_client_id, vault_repowarden_bot_key (README, section Bot).
+repowarden_bot_enabled: true
+repowarden_bot_schedule: "17 3 * * *"
+repowarden_bot_dry_run: false
+repowarden_bot_version: "4.18.4"
+repowarden_bot_owner: SimBienvenueHoulBoumi
+repowarden_bot_report_repo: SimBienvenueHoulBoumi/infra-ansible
+repowarden_bot_namespace: devzone-bots
+repowarden_bot_base_image: node:24.23.0-bookworm-slim
+repowarden_bot_gh_version: "2.92.0"
+repowarden_bot_build_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/build/repowarden-bot"
+repowarden_bot_arch: "{{ gitlab_runner_node_arch }}"
 
 # Protection par défaut de la branche principale des nouveaux projets GitLab (conseillée, pas imposée) : chaque
 # groupe ou projet peut la changer (Settings → Repository). « Entièrement protégée après le premier push » : un

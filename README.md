@@ -77,10 +77,38 @@ le CNI demande `rebuild.yml`.
 
 ## Dépôts liés
 
-- Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `feat/infra`)
-- Opérateur : https://github.com/SimBienvenueHoulBoumi/devzone-org-operator (privé, `main`)
+- Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `main`)
+- Opérateur : https://github.com/SimBienvenueHoulBoumi/devzone-org-operator (public, épinglé par `operator_version`)
+- Sondes : https://github.com/SimBienvenueHoulBoumi/devzone-probes (public, épinglées par `probes_version`)
 - Dépôt GitOps : https://github.com/SimBienvenueHoulBoumi/platform (privé, `main`)
-- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (privé, **build non validé**)
+- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (public)
+
+## Versions et retour arrière
+
+Une version de la plateforme est un **commit (ou tag) de ce dépôt**. Elle fige tout ce qui est construit à partir
+d'autres dépôts, par des **tags**, jamais par une branche :
+
+| Composant | Variable (inventaire) | Récupéré dans |
+|---|---|---|
+| Opérateur d'organisations | `operator_version` (ex. `v0.1.0`) | `~/.devzone/src/devzone-org-operator` |
+| Sondes | `probes_version` (ex. `v0.4.0`) | `~/.devzone/src/devzone-probes`, compilées sur place |
+| Charts Helm | `*_chart_version` | dépôts Helm publics |
+
+Le dossier de travail des dépôts voisins (`../devzone-org-operator`…) n'est jamais modifié par Ansible : les sources
+épinglées sont récupérées à part. L'image de l'opérateur est étiquetée `<version>-<commit>`.
+
+**Monter de version** un composant : publier son tag, changer la variable dans l'inventaire, PR.
+
+**Revenir à une version antérieure** de la plateforme :
+
+```bash
+git switch --detach <tag-ou-commit>      # la version voulue de infra-ansible
+ansible-playbook site.yml -K             # réapplique opérateur, sondes, charts aux versions de ce commit
+git switch main                          # retour à la dernière version
+```
+
+Les données (bases, volumes) ne suivent pas la version : un retour arrière qui traverse une migration de schéma
+se fait avec la sauvegarde d'avant la montée (`devzonectl restore`, section *Autonomie*).
 
 ## Prochaines étapes
 
@@ -288,6 +316,51 @@ Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`
 - **Restauration automatique** : après une reconstruction, `identity`, `harbor` et `nexus` restaurent leur base avant de
   démarrer l'application, puis leurs volumes. Une base ou un dossier non vides ne sont jamais écrasés.
 - `reset.yml` retire les LaunchAgents et l'outil, mais **garde** `~/DevzoneBackups`.
+
+## Bot repowarden (natif, conseillé)
+
+Chaque nuit (`repowarden_bot_schedule`, heure UTC du cluster), une tâche planifiée du cluster (`CronJob`
+`repowarden-bot`, namespace `devzone-bots`) passe sur les dépôts GitHub où l'App du bot est installée et qui ont adopté
+repowarden (`.repowarden.conf`) :
+
+- **protection** des branches remise à jour si elle est périmée (dépôts publics, ou forfait GitHub Pro) ;
+- **migration** : PR dans le projet quand repowarden évolue (jamais de push direct) ;
+- **rapport** : issue « Rapport du bot repowarden » de `repowarden_bot_report_repo` (et journal du pod).
+
+**Conseillé, pas imposé**, à deux niveaux :
+
+| Niveau | Réglage | Effet |
+|---|---|---|
+| Plateforme | `repowarden_bot_enabled: false` (inventaire) | bot retiré du cluster au prochain `site.yml` |
+| Plateforme | `repowarden_bot_dry_run: true` | passages sans rien modifier (rapport seulement) |
+| Dépôt | `.repowarden.conf`, clé `bot` : `auto` / `pr` / `off` | protection + PR, PR seulement, ou dépôt ignoré |
+
+Un dépôt sans `.repowarden.conf` n'est jamais touché. Versions épinglées : `repowarden_bot_version` (npm),
+`repowarden_bot_base_image`, `repowarden_bot_gh_version` (archive vérifiée par empreinte). L'image est construite dans
+minikube ; le pod n'a ni droits Kubernetes ni accès entrant, et ne sort qu'en HTTPS.
+
+**Mise en place de l'App (une fois)** : tant que ses identifiants ne sont pas dans le coffre, le rôle ne l'installe
+pas et le signale (pas d'échec).
+
+1. Créer l'App : `repowarden app init --bot` (dans un dépôt quelconque, ex. `repowarden-pilote`), puis l'installer
+   sur « All repositories ».
+2. Sur la page de l'App (GitHub → *Settings → Developer settings → GitHub Apps*) : noter le **Client ID**, puis
+   *Generate a private key* (fichier `.pem` téléchargé).
+3. Les ranger dans le coffre, puis supprimer le fichier `.pem` téléchargé :
+
+   ```bash
+   ansible-vault edit inventory/group_vars/devzone/vault.yml
+   # vault_repowarden_bot_client_id: Iv23li…
+   # vault_repowarden_bot_key: |
+   #   -----BEGIN RSA PRIVATE KEY-----
+   #   …
+   ```
+
+4. `ansible-playbook site.yml --tags repowarden_bot -K`, puis un premier passage à la main :
+   `kubectl -n devzone-bots create job --from=cronjob/repowarden-bot essai`, journal :
+   `kubectl -n devzone-bots logs job/essai`.
+
+Le contrôle est dans `verify.yml` (bot présent seulement s'il est activé avec ses identifiants, dernier passage réussi).
 
 ## Vérifications (`verify.yml`)
 
