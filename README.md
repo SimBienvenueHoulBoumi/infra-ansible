@@ -332,7 +332,7 @@ ansible-vault view inventory/group_vars/devmac/vault.yml | grep zitadel_admin # 
 non trouvé »).
 
 **Connexion unique (état actuel)** : une seule connexion Zitadel ouvre une session (cookie sur tout
-`.devzone.localhost`) valable pour tous les services auxquels le compte a droit (rôles du projet `plateforme`).
+`.devzone.localhost`) valable pour tous les services auxquels le compte a droit (rôles du projet Zitadel `devzone`, variable `identity_project`).
 
 | Service | Après la connexion Zitadel |
 |---|---|
