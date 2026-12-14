@@ -224,8 +224,11 @@ la session est valide. Les droits sont les **rôles du projet Zitadel** `identit
    secret ; configurer le service avec l'émetteur `https://{{ identity_host }}`, ce secret, et ses droits à
    partir du claim `groups`. Ajouter le rôle d'accès à `sso_roles`.
 2. **Le service accepte une identité par en-tête** (proxy d'authentification) : protéger sa route avec le
-   middleware `sso-<rôle>`, et **effacer l'en-tête d'identité à l'entrée de toutes ses routes** (middleware
-   `headers`, comme `strip-identity` de Nexus) : sinon un client pourrait se faire passer pour un autre.
+   middleware `sso-<rôle>`, **effacer l'en-tête d'identité à l'entrée de toutes ses routes** (middleware
+   `headers`, comme `strip-identity` de Nexus), et **n'autoriser l'accès au pod que depuis Traefik**
+   (NetworkPolicy, comme `nexus-depuis-traefik-seulement`) : sinon un client, ou n'importe quel pod du cluster
+   joignant directement le Service (un job CI par exemple), pourrait forger l'en-tête et se faire passer pour un
+   autre, y compris un administrateur.
 3. **Sinon** : protéger sa route avec le middleware `sso-<rôle>` (connexion Zitadel et rôle exigés) ; le service
    garde alors sa propre connexion derrière.
 

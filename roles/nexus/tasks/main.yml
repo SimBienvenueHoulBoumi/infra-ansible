@@ -165,6 +165,25 @@
               storageClassName: "{{ nexus_storage_class }}"
               resources:
                 requests: { storage: "{{ nexus_data_storage }}" }
+    # Nexus n'est joignable que par Traefik : le realm Rut Auth fait confiance à l'en-tête d'identité, que Traefik
+    # efface à l'entrée ; un pod qui joindrait directement le Service (job CI, application) pourrait le forger et
+    # devenir admin. Les clients du cluster passent par https://{{ nexus_host }} (CoreDNS → Traefik) ; les
+    # sauvegardes passent par l'API Kubernetes (exec). Appliqué par Calico.
+    - apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata:
+        name: nexus-depuis-traefik-seulement
+        namespace: "{{ nexus_namespace }}"
+      spec:
+        podSelector:
+          matchLabels: { app.kubernetes.io/name: nexus }
+        policyTypes: [Ingress]
+        ingress:
+          - from:
+              - namespaceSelector:
+                  matchLabels: { kubernetes.io/metadata.name: "{{ traefik_namespace }}" }
+                podSelector:
+                  matchLabels: { app.kubernetes.io/name: traefik }
     # Efface l'en-tête d'identité venu du client : seul le middleware SSO peut le poser (sinon n'importe qui se ferait
     # passer pour un autre auprès du realm Rut Auth). Posé en premier sur toutes les routes Nexus.
     - apiVersion: traefik.io/v1alpha1
