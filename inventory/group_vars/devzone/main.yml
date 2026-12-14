@@ -171,8 +171,10 @@ identity_chart_version: "10.5.0"
 
 # Opérateur d'organisations (Zitadel → espace isolé par organisation dans le cluster)
 operator_repo_url: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
-operator_version: main
-operator_src_dir: "{{ playbook_dir }}/../devzone-org-operator"
+# Version épinglée (tag) : une version de la plateforme fige la version de l'opérateur (retour arrière possible).
+# Sources récupérées à part (jamais dans le dossier de travail du dépôt de l'opérateur).
+operator_version: v0.1.0
+operator_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-org-operator"
 operator_image_name: devzone-org-operator
 operator_namespace: devzone-system
 operator_zitadel_user: devzone-org-operator

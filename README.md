@@ -77,10 +77,38 @@ le CNI demande `rebuild.yml`.
 
 ## Dépôts liés
 
-- Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `feat/infra`)
-- Opérateur : https://github.com/SimBienvenueHoulBoumi/devzone-org-operator (privé, `main`)
+- Ce projet : https://github.com/SimBienvenueHoulBoumi/infra-ansible (privé, branche `main`)
+- Opérateur : https://github.com/SimBienvenueHoulBoumi/devzone-org-operator (public, épinglé par `operator_version`)
+- Sondes : https://github.com/SimBienvenueHoulBoumi/devzone-probes (public, épinglées par `probes_version`)
 - Dépôt GitOps : https://github.com/SimBienvenueHoulBoumi/platform (privé, `main`)
-- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (privé, **build non validé**)
+- Feature devcontainer : https://github.com/SimBienvenueHoulBoumi/devcontainer-minikube (public)
+
+## Versions et retour arrière
+
+Une version de la plateforme est un **commit (ou tag) de ce dépôt**. Elle fige tout ce qui est construit à partir
+d'autres dépôts, par des **tags**, jamais par une branche :
+
+| Composant | Variable (inventaire) | Récupéré dans |
+|---|---|---|
+| Opérateur d'organisations | `operator_version` (ex. `v0.1.0`) | `~/.devzone/src/devzone-org-operator` |
+| Sondes | `probes_version` (ex. `v0.4.0`) | `~/.devzone/src/devzone-probes`, compilées sur place |
+| Charts Helm | `*_chart_version` | dépôts Helm publics |
+
+Le dossier de travail des dépôts voisins (`../devzone-org-operator`…) n'est jamais modifié par Ansible : les sources
+épinglées sont récupérées à part. L'image de l'opérateur est étiquetée `<version>-<commit>`.
+
+**Monter de version** un composant : publier son tag, changer la variable dans l'inventaire, PR.
+
+**Revenir à une version antérieure** de la plateforme :
+
+```bash
+git switch --detach <tag-ou-commit>      # la version voulue de infra-ansible
+ansible-playbook site.yml -K             # réapplique opérateur, sondes, charts aux versions de ce commit
+git switch main                          # retour à la dernière version
+```
+
+Les données (bases, volumes) ne suivent pas la version : un retour arrière qui traverse une migration de schéma
+se fait avec la sauvegarde d'avant la montée (`devzonectl restore`, section *Autonomie*).
 
 ## Prochaines étapes
 
