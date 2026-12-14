@@ -245,7 +245,22 @@ func verifySSO(ctx context.Context, cfg *config.Config) ([]string, error) {
 	return (&verify.SSO{
 		NewClient: newClient, NewJar: httpx.NewJar,
 		ZitadelURL: s.ZitadelURL, PAT: strings.TrimSpace(pat),
-		StartURL: s.StartURL, UserinfoURL: s.UserinfoURL, ProtectedURLs: s.ProtectedURLs,
+		StartURL: s.StartURL, UserinfoURL: s.UserinfoURL, ProtectedURLs: s.ProtectedURLs, IdentityChecks: identityChecks(s.IdentityChecks),
 		AdminLogin: s.AdminLogin, AdminPassword: strings.TrimSpace(pw),
 	}).Run(ctx)
+}
+
+// identityChecks convertit la configuration en contrôles d'identité.
+func identityChecks(in []struct {
+	Name        string `json:"name"`
+	Method      string `json:"method"`
+	URL         string `json:"url"`
+	Body        string `json:"body"`
+	ContentType string `json:"contentType"`
+}) []verify.IdentityCheck {
+	out := make([]verify.IdentityCheck, 0, len(in))
+	for _, c := range in {
+		out = append(out, verify.IdentityCheck(c))
+	}
+	return out
 }

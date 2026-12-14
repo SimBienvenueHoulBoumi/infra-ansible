@@ -21,6 +21,27 @@
           application.namespaces: "{{ argocd_app_namespaces }}"
           # Traefik termine le HTTPS : le serveur Argo CD sert en HTTP derrière lui
           server.insecure: true
+        # Connexion par Zitadel (client OIDC déclaré par le rôle sso, identifiants dans le secret argocd-oidc) ;
+        # compte admin local désactivé (secours : « argocd admin » avec le kubeconfig)
+        cm:
+          url: "https://{{ argocd_host }}"
+          admin.enabled: false
+          # indent(2) : le filtre s'applique après l'analyse YAML de ce fichier (indentation du bloc déjà retirée)
+          oidc.config: |
+            name: Zitadel
+            issuer: https://{{ identity_host }}
+            clientID: $argocd-oidc:clientId
+            clientSecret: $argocd-oidc:clientSecret
+            requestedScopes: [openid, profile, email]
+            rootCA: |
+              {{ lookup('ansible.builtin.file', certs_ca_file) | indent(2) }}
+        # Droits selon les rôles du projet Zitadel identity_project (claim groups) ; sans rôle : aucun droit
+        rbac:
+          policy.default: ""
+          scopes: "[groups]"
+          policy.csv: |
+            g, argocd-admin, role:admin
+            g, argocd-lecture, role:readonly
         # Webhook GitLab : synchronisation immédiate à chaque push (secret partagé, dans le coffre)
         secret:
           gitlabSecret: "{{ argocd_gitlab_webhook_secret }}"

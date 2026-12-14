@@ -111,6 +111,9 @@
         template:
           metadata:
             labels: { app.kubernetes.io/name: gitlab }
+            # Empreinte de la configuration Omnibus (lue au démarrage) : la changer redémarre GitLab
+            annotations:
+              devzone/omnibus-config: "{{ lookup('ansible.builtin.template', 'omnibus.rb.j2') | hash('sha256') }}"
           spec:
             # La CA locale est recopiée dans le volume config (inscriptible) : à chaque reconfigure, Omnibus déplace
             # les fichiers de /etc/gitlab/trusted-certs vers /opt/gitlab/embedded/ssl/certs et les remplace par
@@ -230,15 +233,23 @@
     - gitlab_pod.metadata.labels['controller-revision-hash'] != gitlab_sts.status.updateRevision
     - not (gitlab_pod.status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first == 'True')
 
-- name: Attendre que GitLab soit prêt
+# Attente sur le StatefulSet et non sur le pod : juste après une mise à jour, l'ancien pod est encore prêt ;
+# on attend que la révision cible soit déployée et prête (sinon les commandes suivantes tombent en plein redémarrage).
+- name: Attendre que GitLab soit déployé à la révision cible et prêt
   kubernetes.core.k8s_info:
     context: "{{ minikube_profile }}"
-    kind: Pod
+    kind: StatefulSet
     namespace: "{{ gitlab_namespace }}"
-    name: gitlab-0
-    wait: true
-    wait_condition: { type: Ready, status: "True" }
-    wait_timeout: 1500
+    name: gitlab
+  register: gitlab_sts_state
+  until: >-
+    gitlab_sts_state.resources | length > 0 and
+    gitlab_sts_state.resources[0].status.currentRevision is defined and
+    gitlab_sts_state.resources[0].status.currentRevision == gitlab_sts_state.resources[0].status.updateRevision and
+    gitlab_sts_state.resources[0].status.readyReplicas is defined and
+    gitlab_sts_state.resources[0].status.readyReplicas == 1
+  retries: 150
+  delay: 10
 
 - name: Configurer GitLab par son API
   ansible.builtin.include_tasks: configure.yml

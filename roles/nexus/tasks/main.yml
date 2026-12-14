@@ -29,7 +29,8 @@
       data: { username: "{{ nexus_db_user }}", password: "{{ nexus_db_password }}" }
     - name: nexus-admin
       type: Opaque
-      data: { password: "{{ nexus_admin_password }}" }
+      # username : lu par la sonde nexususers dans le cluster (jamais écrit sur disque)
+      data: { username: "{{ nexus_admin_user }}", password: "{{ nexus_admin_password }}" }
     # Clé propre de chiffrement des secrets stockés par Nexus (sinon clé par défaut, commune à toutes les installations)
     - name: nexus-secrets
       type: Opaque
@@ -164,14 +165,26 @@
               storageClassName: "{{ nexus_storage_class }}"
               resources:
                 requests: { storage: "{{ nexus_data_storage }}" }
+    # Efface l'en-tête d'identité venu du client : seul le middleware SSO peut le poser (sinon n'importe qui se ferait
+    # passer pour un autre auprès du realm Rut Auth). Posé en premier sur toutes les routes Nexus.
+    - apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: strip-identity
+        namespace: "{{ nexus_namespace }}"
+      spec:
+        headers:
+          customRequestHeaders: "{{ {nexus_sso_header: ''} }}"
     - apiVersion: networking.k8s.io/v1
       kind: Ingress
       metadata:
         name: nexus
         namespace: "{{ nexus_namespace }}"
         annotations:
-          # Connexion Zitadel obligatoire et rôle « nexus » exigé (rôle sso)
-          traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-nexus@kubernetescrd"
+          # En-tête d'identité effacé, puis connexion Zitadel et rôle « nexus » exigés (rôle sso) ; le middleware SSO
+          # transmet alors l'identifiant Zitadel, accepté par le realm Rut Auth (connexion unique)
+          traefik.ingress.kubernetes.io/router.middlewares: >-
+            {{ nexus_namespace }}-strip-identity@kubernetescrd,{{ sso_namespace }}-sso-nexus@kubernetescrd
           gethomepage.dev/enabled: "true"
           gethomepage.dev/name: Nexus
           gethomepage.dev/group: Plateforme
@@ -198,6 +211,8 @@
         namespace: "{{ nexus_namespace }}"
         annotations:
           gethomepage.dev/enabled: "false"
+          # Pas de SSO ici : l'en-tête d'identité est donc toujours effacé
+          traefik.ingress.kubernetes.io/router.middlewares: "{{ nexus_namespace }}-strip-identity@kubernetescrd"
       spec:
         ingressClassName: traefik
         rules:
