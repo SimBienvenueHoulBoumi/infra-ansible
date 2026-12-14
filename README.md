@@ -393,6 +393,12 @@ Rôles `gitlab` puis `gitlab_runner`, en fin de `site.yml` :
   Argo CD à chaque push (synchronisation immédiate). Argo CD fait confiance à la CA locale pour GitLab.
 - Ces deux intégrations sont appliquées, mais pas encore éprouvées par un pipeline réel.
 
+**Branche principale protégée par défaut (conseillé, modifiable)** : les nouveaux projets reçoivent « entièrement
+protégée après le premier push » (contenu initial poussable, puis seuls les mainteneurs poussent et fusionnent,
+jamais de push forcé). C'est une valeur par défaut de l'instance : chaque groupe ou projet peut la changer
+(*Settings → Repository → Branch defaults*). Réglage : `gitlab_default_branch_protection` ;
+`gitlab_default_branch_protection_managed: false` pour qu'Ansible ne le gère plus.
+
 ## Identifiants et secrets (Ansible Vault)
 
 - Tous les identifiants (noms d'utilisateur compris) et secrets sont dans `inventory/group_vars/devzone/vault.yml`,

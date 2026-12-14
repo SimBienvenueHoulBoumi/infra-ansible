@@ -509,3 +509,14 @@ repowarden_bot_base_image: node:24.23.0-bookworm-slim
 repowarden_bot_gh_version: "2.92.0"
 repowarden_bot_build_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/build/repowarden-bot"
 repowarden_bot_arch: "{{ gitlab_runner_node_arch }}"
+
+# Protection par défaut de la branche principale des nouveaux projets GitLab (conseillée, pas imposée) : chaque
+# groupe ou projet peut la changer (Settings → Repository). « Entièrement protégée après le premier push » : un
+# développeur peut pousser le contenu initial, ensuite seuls les mainteneurs poussent et fusionnent, jamais de
+# push forcé. false : Ansible ne gère plus ce réglage (il laisse la valeur en place).
+gitlab_default_branch_protection_managed: true
+gitlab_default_branch_protection:
+  allowed_to_push: [access_level: 40]
+  allowed_to_merge: [access_level: 40]
+  allow_force_push: false
+  developer_can_initial_push: true
