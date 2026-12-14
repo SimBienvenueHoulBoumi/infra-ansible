@@ -33,7 +33,7 @@
   register: access_trust_copy
 
 - name: Régénérer le magasin de certificats du système
-  ansible.builtin.command: "{{ access_trust_store.update }}"
+  ansible.builtin.command: "{{ access_trust_store.refresh }}"
   become: true
   when: access_trust_copy.changed # noqa: no-handler (régénération immédiate, avant la suite du rôle)
   changed_when: true

@@ -28,8 +28,8 @@ access_tunnel_log: /var/log/devzone/traefik-forward.log
 
 # Magasins de certificats du système, par famille (le premier présent est utilisé)
 access_linux_trust_stores:
-  - { dir: /usr/local/share/ca-certificates, update: update-ca-certificates } # Debian, Ubuntu
-  - { dir: /etc/pki/ca-trust/source/anchors, update: update-ca-trust extract } # Fedora, RHEL
-  - { dir: /etc/pki/trust/anchors, update: update-ca-certificates } # openSUSE
-  - { dir: /etc/ca-certificates/trust-source/anchors, update: update-ca-trust } # Arch
+  - { dir: /usr/local/share/ca-certificates, refresh: update-ca-certificates } # Debian, Ubuntu
+  - { dir: /etc/pki/ca-trust/source/anchors, refresh: update-ca-trust extract } # Fedora, RHEL
+  - { dir: /etc/pki/trust/anchors, refresh: update-ca-certificates } # openSUSE
+  - { dir: /etc/ca-certificates/trust-source/anchors, refresh: update-ca-trust } # Arch
 access_ca_trust_name: devzone-ca.crt
