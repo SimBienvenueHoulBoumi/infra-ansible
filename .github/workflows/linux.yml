@@ -1,0 +1,47 @@
+---
+name: linux
+# Preuve de la compatibilité Linux sur Ubuntu : outils et minikube (pilote docker), Traefik, CoreDNS,
+# cert-manager et CA, services systemd (background_service), confiance dans la CA du système.
+# Sans secret : le coffre est retiré de la copie de travail et une CA jetable est générée ; les rôles qui
+# exigent le coffre ou le dépôt privé devzone-probes ne sont pas joués ici.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Installer Ansible et les collections
+        run: |
+          pip install "ansible-core==2.18.6" kubernetes
+          ansible-galaxy collection install -r requirements.yml
+      - name: Préparer une exécution sans secret
+        run: |
+          rm inventory/group_vars/devzone/vault.yml
+          printf '#!/bin/sh\necho inutilise\n' > "$RUNNER_TEMP/vault" && chmod +x "$RUNNER_TEMP/vault"
+          echo "ANSIBLE_VAULT_PASSWORD_FILE=$RUNNER_TEMP/vault" >> "$GITHUB_ENV"
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$RUNNER_TEMP/ca.key"
+          { echo "certs_ca_key_pem: |"; sed 's/^/  /' "$RUNNER_TEMP/ca.key"; } > "$RUNNER_TEMP/ci-vars.yml"
+          # Services --user hors session graphique : session persistante pour l'utilisateur du runner
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+      - name: Outils, cluster, Traefik, CoreDNS, cert-manager et CA
+        run: >-
+          ansible-playbook site.yml --tags local_ca,minikube,traefik,cluster_dns,certs --skip-tags sudo_guard
+          -e @"$RUNNER_TEMP/ci-vars.yml" -e minikube_cpus=2 -e minikube_memory_mb=6144 -e minikube_disk_size=20g
+      - name: Le cluster et Traefik répondent
+        run: |
+          ~/.local/bin/kubectl --context devzone wait --for=condition=Ready node --all --timeout=120s
+          ~/.local/bin/kubectl --context devzone -n traefik rollout status deploy/traefik --timeout=300s
+      - name: Services systemd (background_service)
+        run: ansible-playbook tests/linux_services.yml
+      - name: Confiance dans la CA locale (magasin du système)
+        run: ansible-playbook tests/linux_trust.yml -e @"$RUNNER_TEMP/ci-vars.yml"

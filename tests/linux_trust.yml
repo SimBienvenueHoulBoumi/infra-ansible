@@ -1,0 +1,17 @@
+---
+# Test CI (Linux) : la CA locale entre dans le magasin de certificats du système (rôle access, trust_Linux).
+# Rejouable : ansible-playbook tests/linux_trust.yml
+- name: Confiance dans la CA locale sous Linux
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/platform/{{ ansible_facts['system'] }}.yml"
+  tasks:
+    - name: Ajouter la CA locale au magasin du système
+      ansible.builtin.include_role:
+        name: access
+        tasks_from: trust_Linux
+
+    - name: Vérifier la CA avec le magasin du système
+      ansible.builtin.command: "openssl verify -CApath /etc/ssl/certs {{ certs_ca_file }}"
+      changed_when: false
