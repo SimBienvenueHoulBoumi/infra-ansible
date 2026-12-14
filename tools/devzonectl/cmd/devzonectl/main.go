@@ -102,7 +102,7 @@ func runBackup(ctx context.Context, cfg *config.Config) error {
 		report(v.Name, p, err)
 	}
 	if len(failed) > 0 {
-		_ = notify.MacOS("devzone", "Sauvegarde en échec : "+strings.Join(failed, ", "))
+		_ = notify.Send("devzone", "Sauvegarde en échec : "+strings.Join(failed, ", "))
 		return fmt.Errorf("sauvegardes en échec : %s", strings.Join(failed, ", "))
 	}
 	return nil

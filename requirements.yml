@@ -2,5 +2,9 @@
 # Collections Ansible requises par les rôles. Installer avec :
 #   ansible-galaxy collection install -r requirements.yml
 collections:
+  # Versions exactes, celles testées sur le poste et en CI (une version plus récente a retiré des paramètres
+  # utilisés par les rôles, ex. wait_timeout du module helm)
   - name: kubernetes.core
-    version: ">=6.0.0"
+    version: "==6.4.0"
+  - name: community.crypto
+    version: "==3.3.0"

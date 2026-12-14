@@ -1,13 +1,6 @@
-// Package notify envoie une notification macOS.
+// Package notify envoie une notification au bureau : centre de notifications sous macOS, notify-send sous Linux.
+// Sans moyen de notifier (serveur sans bureau), l'envoi est ignoré : le journal reste la trace de référence.
 package notify
 
-import (
-	"os/exec"
-	"strconv"
-)
-
-// MacOS affiche une notification dans le centre de notifications.
-func MacOS(title, message string) error {
-	script := "display notification " + strconv.Quote(message) + " with title " + strconv.Quote(title)
-	return exec.Command("/usr/bin/osascript", "-e", script).Run()
-}
+// Send affiche une notification.
+func Send(title, message string) error { return send(title, message) }

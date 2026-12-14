@@ -1,0 +1,20 @@
+---
+# macOS : valeurs propres au système, chargées par chaque playbook (pre_tasks) selon ansible_facts['system'].
+
+# Outils installés par Homebrew : /opt/homebrew/bin sur Apple Silicon, /usr/local/bin sur Intel
+homebrew_bin_dir: /opt/homebrew/bin
+tools_bin_dir: "{{ homebrew_bin_dir }}"
+minikube_brew_formulas: [minikube, qemu, kubernetes-cli, helm, k9s, go, gh]
+# Driver qemu en réseau interne (builtin) : minikube joint la VM par 127.0.0.1, que la permission « Réseau local »
+# de macOS ne filtre pas. Pas de minikube tunnel ni d'IP LoadBalancer : l'accès passe par le rôle access.
+minikube_driver: qemu
+minikube_start_extra: ["--network=builtin"]
+# Services en arrière-plan : launchd (LaunchAgents de l'utilisateur, LaunchDaemon pour le relais root)
+service_manager: launchd
+autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/Library/Logs/devzone"
+autonomy_agents_dir: "{{ ansible_facts['env']['HOME'] }}/Library/LaunchAgents"
+
+# Groupe des administrateurs (sudo)
+admin_groups: [admin]
+# Journal du relais des ports 80/443 (service de la machine)
+access_tunnel_log: /var/log/devzone-traefik-forward.log

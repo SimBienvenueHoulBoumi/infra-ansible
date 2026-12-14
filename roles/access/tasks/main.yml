@@ -21,7 +21,7 @@
     group: wheel
     mode: "0755"
   become: true
-  notify: recharger tunnel
+  register: access_relay_bin
 
 - name: Générer la configuration root du relais (routes seulement)
   ansible.builtin.template:
@@ -31,26 +31,22 @@
     group: wheel
     mode: "0644"
   become: true
-  notify: recharger tunnel
+  register: access_relay_conf
 
-- name: Déployer le LaunchDaemon du port-forward Traefik (127.0.0.1:80 et 443)
-  ansible.builtin.template:
-    src: forward.plist.j2
-    dest: "/Library/LaunchDaemons/{{ access_tunnel_label }}.plist"
-    owner: root
-    group: wheel
-    mode: "0644"
-  become: true
-  notify: recharger tunnel
-
-- name: Appliquer les handlers maintenant (port-forward chargé avant la vérification)
-  ansible.builtin.meta: flush_handlers
-
-- name: Vérifier que le LaunchDaemon est chargé
-  ansible.builtin.command: "launchctl print system/{{ access_tunnel_label }}"
-  become: true
-  changed_when: false
-  check_mode: false
+- name: Relais des ports 80/443 vers le transfert utilisateur (sonde tcpproxy, sans root sous Linux)
+  ansible.builtin.include_role:
+    name: background_service
+  vars:
+    background_service_state: present
+    background_service_name: "{{ access_tunnel_label }}"
+    background_service_description: "Relais des ports 80/443 vers le transfert utilisateur (sonde tcpproxy, sans root sous Linux)"
+    background_service_command: "{{ [access_probes_bin, '-config', access_proxy_config, 'run', 'tcpproxy'] }}"
+    background_service_kind: daemon
+    background_service_log: "{{ access_tunnel_log }}"
+    background_service_system: true
+    background_service_restart: "{{ access_relay_bin.changed or access_relay_conf.changed }}"
+    background_service_interval_seconds: 0
+    background_service_hour: 0
 
 - name: Attendre que Traefik réponde sur 127.0.0.1:443
   ansible.builtin.wait_for:
@@ -65,32 +61,5 @@
     block: "{{ traefik_hosts | map('regex_replace', '^', '127.0.0.1 ') | join('\n') }}"
   become: true
 
-- name: Lire l'empreinte de la CA locale
-  community.crypto.x509_certificate_info:
-    path: "{{ certs_ca_file }}"
-  register: access_ca_info
-
-- name: Lister les empreintes des CA devzone du Trousseau système
-  ansible.builtin.command: security find-certificate -a -Z -c "{{ certs_ca_common_name }}" /Library/Keychains/System.keychain
-  register: access_keychain
-  changed_when: false
-  failed_when: false
-  check_mode: false
-
-- name: Calculer l'empreinte attendue et les anciennes CA à retirer
-  ansible.builtin.set_fact:
-    access_ca_sha1: "{{ access_ca_info.fingerprints.sha1 | replace(':', '') | upper }}"
-    access_keychain_sha1: "{{ access_keychain.stdout | regex_findall('SHA-1 hash: ([0-9A-F]+)') }}"
-
-- name: Retirer du Trousseau les anciennes CA devzone (même nom, autre empreinte)
-  ansible.builtin.command: security delete-certificate -Z {{ item }} /Library/Keychains/System.keychain
-  loop: "{{ access_keychain_sha1 | reject('equalto', access_ca_sha1) | list }}"
-  become: true
-  changed_when: true
-
-- name: Faire confiance à la CA locale (Trousseau système)
-  ansible.builtin.command: >-
-    security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain {{ certs_ca_file }}
-  become: true
-  when: access_ca_sha1 not in access_keychain_sha1
-  changed_when: true
+- name: Faire confiance à la CA locale (magasin de certificats du système)
+  ansible.builtin.include_tasks: "trust_{{ ansible_facts['system'] }}.yml"

@@ -3,7 +3,11 @@
 # sauvegarde de l'existant, suppression (reset.yml), réinstallation (site.yml) avec restauration automatique.
 #   ansible-playbook rebuild.yml -K
 - name: Sauvegarder avant de supprimer
-  hosts: devmac
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
   tasks:
     - name: Vérifier si un cluster tourne
       ansible.builtin.command: "{{ minikube_bin }} status -p {{ minikube_profile }}"

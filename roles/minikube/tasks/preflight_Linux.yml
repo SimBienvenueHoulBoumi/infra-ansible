@@ -1,0 +1,23 @@
+---
+# Linux : systemd (services en arrière-plan) et Docker accessible sans root (pilote minikube docker).
+- name: Vérifier que systemd gère la machine
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['service_mgr'] == 'systemd'
+    fail_msg: "devzone sous Linux exige systemd (services en arrière-plan) ; gestionnaire détecté : {{ ansible_facts['service_mgr'] }}."
+
+- name: Vérifier l'accès à Docker sans root
+  ansible.builtin.command: docker info --format '{{ '{{' }}.ServerVersion{{ '}}' }}'
+  register: minikube_docker_info
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Exiger un Docker accessible sans root
+  ansible.builtin.assert:
+    that:
+      - minikube_docker_info.rc == 0
+    fail_msg: >-
+      Docker est requis pour le pilote minikube docker, accessible sans sudo par cet utilisateur :
+      installer Docker Engine (https://docs.docker.com/engine/install/), puis l'ajouter au groupe docker
+      (sudo usermod -aG docker $USER) et rouvrir la session. Erreur : {{ minikube_docker_info.stderr | trim }}

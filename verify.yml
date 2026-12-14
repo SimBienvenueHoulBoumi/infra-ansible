@@ -6,7 +6,11 @@
 #   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer.
 #   ansible-playbook verify.yml
 - name: Vérifier la plateforme devzone
-  hosts: devmac
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
   tasks:
     - name: Lancer toutes les vérifications (devzonectl verify all)
       ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} verify all"

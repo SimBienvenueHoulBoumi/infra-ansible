@@ -1,0 +1,32 @@
+---
+# Linux : arrêter, désactiver et retirer le service et son minuteur (sans erreur s'ils n'existent pas).
+- name: Retenir l'emplacement et la portée systemd, pour {{ background_service_name }}
+  ansible.builtin.set_fact:
+    background_service_unit_dir: "{{ '/etc/systemd/system' if background_service_system else autonomy_agents_dir }}"
+    background_service_scope: "{{ 'system' if background_service_system else 'user' }}"
+
+- name: Arrêter et désactiver le service et son minuteur, pour {{ background_service_name }}
+  ansible.builtin.systemd_service:
+    name: "{{ background_service_name }}.{{ item }}"
+    scope: "{{ background_service_scope }}"
+    state: stopped
+    enabled: false
+  become: "{{ background_service_system }}"
+  loop: [timer, service]
+  register: background_service_stop
+  failed_when: false
+
+- name: Supprimer les unités, pour {{ background_service_name }}
+  ansible.builtin.file:
+    path: "{{ background_service_unit_dir }}/{{ background_service_name }}.{{ item }}"
+    state: absent
+  become: "{{ background_service_system }}"
+  loop: [timer, service]
+  register: background_service_removed
+
+- name: Recharger systemd après suppression, pour {{ background_service_name }}
+  ansible.builtin.systemd_service:
+    scope: "{{ background_service_scope }}"
+    daemon_reload: true
+  become: "{{ background_service_system }}"
+  when: background_service_removed.changed # noqa: no-handler (rechargement immédiat après suppression)

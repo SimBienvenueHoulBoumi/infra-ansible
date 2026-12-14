@@ -1,0 +1,94 @@
+---
+# Linux : binaires officiels épinglés (vars/platform/Linux.yml), empreinte vérifiée par get_url, installés pour
+# l'utilisateur dans tools_bin_dir (aucun gestionnaire de paquets, aucune distribution particulière).
+- name: Retenir l'architecture des binaires
+  ansible.builtin.set_fact:
+    minikube_linux_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts['architecture']] }}"
+
+- name: Créer les dossiers des outils
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop: ["{{ tools_bin_dir }}", "{{ tools_go_root | dirname }}", "{{ ansible_facts['env']['HOME'] }}/.cache/devzone"]
+
+- name: Installer minikube et kubectl (binaires, empreinte vérifiée)
+  vars:
+    v: "{{ linux_tools_versions }}"
+    a: "{{ minikube_linux_arch }}"
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    checksum: "sha256:{{ item.url }}.sha256"
+    dest: "{{ tools_bin_dir }}/{{ item.name }}"
+    mode: "0755"
+  loop:
+    - { name: minikube, url: "https://storage.googleapis.com/minikube/releases/{{ v.minikube }}/minikube-linux-{{ a }}" }
+    - { name: kubectl, url: "https://dl.k8s.io/release/{{ v.kubectl }}/bin/linux/{{ a }}/kubectl" }
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Télécharger les archives de helm, k9s, gh et Go (empreinte vérifiée)
+  vars:
+    v: "{{ linux_tools_versions }}"
+    a: "{{ minikube_linux_arch }}"
+  ansible.builtin.get_url:
+    url: "{{ item.url }}"
+    checksum: "sha256:{{ item.sums }}"
+    dest: "{{ ansible_facts['env']['HOME'] }}/.cache/devzone/{{ item.url | basename }}"
+    mode: "0644"
+  loop:
+    - name: helm
+      url: "https://get.helm.sh/helm-{{ v.helm }}-linux-{{ a }}.tar.gz"
+      sums: "https://get.helm.sh/helm-{{ v.helm }}-linux-{{ a }}.tar.gz.sha256sum"
+    - name: k9s
+      url: "https://github.com/derailed/k9s/releases/download/{{ v.k9s }}/k9s_Linux_{{ a }}.tar.gz"
+      sums: "https://github.com/derailed/k9s/releases/download/{{ v.k9s }}/checksums.sha256"
+    - name: gh
+      url: "https://github.com/cli/cli/releases/download/v{{ v.gh }}/gh_{{ v.gh }}_linux_{{ a }}.tar.gz"
+      sums: "https://github.com/cli/cli/releases/download/v{{ v.gh }}/gh_{{ v.gh }}_checksums.txt"
+    - name: go
+      url: "https://dl.google.com/go/go{{ v.go }}.linux-{{ a }}.tar.gz"
+      sums: "https://dl.google.com/go/go{{ v.go }}.linux-{{ a }}.tar.gz.sha256"
+  loop_control:
+    label: "{{ item.name }}"
+  register: minikube_linux_archives
+
+- name: Extraire helm, k9s et gh dans le dossier des outils
+  vars:
+    a: "{{ minikube_linux_arch }}"
+    v: "{{ linux_tools_versions }}"
+  ansible.builtin.unarchive:
+    src: "{{ item.archive }}"
+    dest: "{{ tools_bin_dir }}"
+    remote_src: true
+    extra_opts: "{{ item.opts }}"
+    include: ["{{ item.member }}"]
+    creates: "{{ tools_bin_dir }}/{{ item.name }}"
+  loop:
+    - name: helm
+      archive: "{{ ansible_facts['env']['HOME'] }}/.cache/devzone/helm-{{ v.helm }}-linux-{{ a }}.tar.gz"
+      member: "linux-{{ a }}/helm"
+      opts: ["--strip-components=1"]
+    - name: k9s
+      archive: "{{ ansible_facts['env']['HOME'] }}/.cache/devzone/k9s_Linux_{{ a }}.tar.gz"
+      member: k9s
+      opts: []
+    - name: gh
+      archive: "{{ ansible_facts['env']['HOME'] }}/.cache/devzone/gh_{{ v.gh }}_linux_{{ a }}.tar.gz"
+      member: "gh_{{ v.gh }}_linux_{{ a }}/bin/gh"
+      opts: ["--strip-components=2"]
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Extraire Go (arborescence complète)
+  ansible.builtin.unarchive:
+    src: "{{ ansible_facts['env']['HOME'] }}/.cache/devzone/go{{ linux_tools_versions.go }}.linux-{{ minikube_linux_arch }}.tar.gz"
+    dest: "{{ tools_go_root | dirname }}"
+    remote_src: true
+    creates: "{{ tools_go_root }}/bin/go"
+
+- name: Exposer go dans le dossier des outils
+  ansible.builtin.file:
+    src: "{{ tools_go_root }}/bin/go"
+    dest: "{{ tools_bin_dir }}/go"
+    state: link

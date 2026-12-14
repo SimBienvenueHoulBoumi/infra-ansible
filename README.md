@@ -52,7 +52,7 @@ ansible/
 ├── requirements.yml         # collections Ansible (kubernetes.core)
 ├── inventory/
 │   ├── hosts.yml
-│   └── group_vars/devmac.yml   # seule source de valeurs (aucune valeur par défaut dans les rôles)
+│   └── group_vars/devzone.yml   # seule source de valeurs (aucune valeur par défaut dans les rôles)
 └── roles/                   # un rôle par brique (tableau ci-dessus) + gitlab_runner (non branché)
 ```
 
@@ -145,7 +145,7 @@ Outils installés par le rôle (Homebrew) : `minikube`, `qemu`, `kubernetes-cli`
 ansible-playbook site.yml --tags traefik,access -K   # -K : mot de passe sudo, demandé une fois pour tout le run
 ```
 
-Ajouter un nom d'hôte : l'ajouter à `traefik_hosts` dans `inventory/group_vars/devmac.yml`, puis
+Ajouter un nom d'hôte : l'ajouter à `traefik_hosts` dans `inventory/group_vars/devzone.yml`, puis
 relancer le tag `access`. Chaque application déclare sa route par un `Ingress` (classe `traefik`)
 ou un `IngressRoute`.
 
@@ -322,19 +322,45 @@ Rôles `gitlab` puis `gitlab_runner`, en fin de `site.yml` :
 
 ## Identifiants et secrets (Ansible Vault)
 
-- Tous les identifiants (noms d'utilisateur compris) et secrets sont dans `inventory/group_vars/devmac/vault.yml`,
+- Tous les identifiants (noms d'utilisateur compris) et secrets sont dans `inventory/group_vars/devzone/vault.yml`,
   **chiffré** avec Ansible Vault (AES-256) : il est commité sans risque. `main.yml` y fait référence
   (`identity_admin_password: "{{ vault_zitadel_admin_password }}"`…) ; les rôles n'utilisent que ces noms.
 - Aucun secret n'est écrit en clair sur le disque : la clé privée de la CA et la clé de déploiement GitOps vivent
   dans le coffre ; `devzonectl verify` reçoit le mot de passe admin par variable d'environnement.
 - La clé du coffre est dans le **Trousseau macOS** (entrée `devzone-ansible-vault`), lue par
-  `scripts/vault-keychain-client` (déclaré dans `ansible.cfg`).
+  `scripts/vault-client` (déclaré dans `ansible.cfg`).
 - Copie de secours locale : `VAULT-KEY.local.md` (clé + procédure de restauration), **exclue de Git** par
   `.gitignore` et en droits `0600`. Ne jamais la commiter ni la partager.
 
 ```bash
-ansible-vault view inventory/group_vars/devmac/vault.yml    # lire
-ansible-vault edit inventory/group_vars/devmac/vault.yml    # modifier
+ansible-vault view inventory/group_vars/devzone/vault.yml    # lire
+ansible-vault edit inventory/group_vars/devzone/vault.yml    # modifier
+```
+
+## macOS et Linux
+
+Le même code installe devzone sur macOS ou sur Linux (toute distribution systemd). Chaque playbook charge
+`vars/platform/<système>.yml` selon `ansible_facts['system']` ; l'inventaire (groupe `devzone`) est commun.
+
+| | macOS | Linux |
+|---|---|---|
+| Outils (minikube, kubectl, helm, k9s, Go, gh) | Homebrew | binaires officiels épinglés, empreinte vérifiée, dans `~/.local/bin` |
+| Nœud minikube | VM qemu (réseau `builtin`) | conteneur Docker (pilote `docker`) |
+| Services en arrière-plan (rôle `background_service`) | launchd : LaunchAgents, LaunchDaemon pour le relais 80/443 | systemd : unités `--user` ; relais 80/443 en unité système **sans root** (`DynamicUser`, seule capacité `CAP_NET_BIND_SERVICE`) |
+| Confiance dans la CA locale | Trousseau système | magasin du système détecté (`update-ca-certificates` ou `update-ca-trust`) + base NSS de Chrome si `certutil` est présent |
+| Clé du coffre (`scripts/vault-client`) | Trousseau, entrée `devzone-ansible-vault` | libsecret (`secret-tool`), attribut `service=devzone-ansible-vault` |
+| Journaux | `~/Library/Logs/devzone` | `~/.local/state/devzone` |
+| Groupe administrateur exigé | `admin` | `sudo` ou `wheel` |
+
+**Prérequis sous Linux** : systemd ; Docker Engine accessible **sans sudo** par l'utilisateur
+(`sudo usermod -aG docker $USER`, puis rouvrir la session : appartenir au groupe `docker` équivaut à être root sur la
+machine, compromis accepté pour un poste de développement) ; `secret-tool` (paquet `libsecret-tools` ou
+`libsecret`) et un trousseau de bureau déverrouillé.
+
+Ranger la clé du coffre sous Linux (une fois) :
+
+```bash
+secret-tool store --label="devzone Ansible Vault" service devzone-ansible-vault   # coller la clé
 ```
 
 ## Accès : adresses, identifiants et mots de passe

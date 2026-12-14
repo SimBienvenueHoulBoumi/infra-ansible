@@ -33,7 +33,7 @@
         {{ minikube_bin }} start
         -p {{ minikube_profile }}
         --driver={{ minikube_driver }}
-        --network={{ minikube_network }}
+        {% for opt in minikube_start_extra %}{{ opt }} {% endfor %}
         --cni={{ minikube_cni }}
         --embed-certs
         --cpus={{ minikube_cpus }}
@@ -50,7 +50,7 @@
         msg:
           - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
           - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
-          - "Vérifier que qemu est installé (brew list qemu) et que la virtualisation est disponible."
+          - "macOS : vérifier que qemu est installé (brew list qemu) ; Linux : que Docker répond (docker info)."
           - "Journal détaillé : minikube logs -p {{ minikube_profile }}"
 
 - name: Attendre que le nœud soit Ready

@@ -1,9 +1,10 @@
 ---
+# Fichiers par système (Darwin, Linux) : choisis selon ansible_facts['system'].
 - name: Pré-vérifications de la machine
-  ansible.builtin.import_tasks: preflight.yml
+  ansible.builtin.include_tasks: "preflight_{{ ansible_facts['system'] }}.yml"
 
-- name: Installation des outils (Homebrew)
-  ansible.builtin.import_tasks: install.yml
+- name: Installation des outils
+  ansible.builtin.include_tasks: "install_{{ ansible_facts['system'] }}.yml"
 
 - name: Démarrage du cluster minikube
   ansible.builtin.import_tasks: minikube_start.yml

@@ -1,6 +1,6 @@
 ---
 # Zitadel (fournisseur d'identité à organisations) derrière Traefik, base PostgreSQL via CloudNativePG.
-# Identifiants et secrets : coffre Ansible Vault (group_vars/devmac/vault.yml), jamais en clair.
+# Identifiants et secrets : coffre Ansible Vault (group_vars/devzone/vault.yml), jamais en clair.
 
 - name: Ajouter le dépôt Helm CloudNativePG
   kubernetes.core.helm_repository:

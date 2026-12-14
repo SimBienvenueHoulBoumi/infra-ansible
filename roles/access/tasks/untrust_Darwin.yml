@@ -1,0 +1,14 @@
+---
+# macOS : retirer toutes les CA devzone du Trousseau système.
+- name: Lister les CA devzone du Trousseau système
+  ansible.builtin.command: security find-certificate -a -Z -c "{{ certs_ca_common_name }}" /Library/Keychains/System.keychain
+  register: access_remove_keychain
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Retirer toutes les CA devzone du Trousseau système (la CA reste dans ~/.devzone/ca)
+  ansible.builtin.command: security delete-certificate -Z {{ item }} /Library/Keychains/System.keychain
+  loop: "{{ access_remove_keychain.stdout | regex_findall('SHA-1 hash: ([0-9A-F]+)') }}"
+  become: true
+  changed_when: true

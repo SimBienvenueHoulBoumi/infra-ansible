@@ -1,0 +1,9 @@
+#!/bin/sh
+# Client de mot de passe Ansible Vault : lit la clé du coffre dans le trousseau du système (jamais sur disque).
+#   macOS : Trousseau (security), entrée devzone-ansible-vault
+#   Linux : trousseau du bureau via libsecret (secret-tool), attribut service=devzone-ansible-vault
+case "$(uname -s)" in
+    Darwin) exec /usr/bin/security find-generic-password -a "$USER" -s devzone-ansible-vault -w ;;
+    Linux) exec secret-tool lookup service devzone-ansible-vault ;;
+    *) echo "vault-client : système non pris en charge ($(uname -s))" >&2; exit 1 ;;
+esac

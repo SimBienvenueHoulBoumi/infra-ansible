@@ -1,0 +1,86 @@
+---
+# Test CI (Linux) du rôle background_service : un service de chaque type est déclaré, contrôlé par systemd,
+# puis retiré. Rejouable : ansible-playbook tests/linux_services.yml
+- name: Services systemd déclarés par background_service
+  hosts: devzone
+  pre_tasks:
+    - name: Charger les variables de la plateforme
+      ansible.builtin.include_vars: "{{ playbook_dir }}/../vars/platform/{{ ansible_facts['system'] }}.yml"
+  vars:
+    linux_test_services:
+      - { name: devzone-test-login, kind: login, interval: 0, hour: 0, command: [/bin/true] }
+      - { name: devzone-test-interval, kind: interval, interval: 60, hour: 0, command: [/bin/true] }
+      - { name: devzone-test-daily, kind: daily, interval: 0, hour: 3, command: [/bin/true] }
+      - { name: devzone-test-daemon, kind: daemon, interval: 0, hour: 0, command: [/bin/sleep, infinity] }
+  tasks:
+    - name: Créer le dossier des journaux
+      ansible.builtin.file:
+        path: "{{ autonomy_log_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Déclarer un service de chaque type
+      ansible.builtin.include_role:
+        name: background_service
+      vars:
+        background_service_state: present
+        background_service_name: "{{ linux_test.name }}"
+        background_service_description: "Test CI {{ linux_test.kind }}"
+        background_service_command: "{{ linux_test.command }}"
+        background_service_kind: "{{ linux_test.kind }}"
+        background_service_log: "{{ autonomy_log_dir }}/{{ linux_test.name }}.log"
+        background_service_system: false
+        background_service_restart: false
+        background_service_interval_seconds: "{{ linux_test.interval }}"
+        background_service_hour: "{{ linux_test.hour }}"
+      loop: "{{ linux_test_services }}"
+      loop_control:
+        loop_var: linux_test
+
+    - name: Lire l'état des unités (sans rien changer)
+      ansible.builtin.systemd_service:
+        name: "{{ item }}"
+        scope: user
+      loop:
+        - devzone-test-daemon.service
+        - devzone-test-interval.timer
+        - devzone-test-daily.timer
+        - devzone-test-login.service
+      register: linux_test_units
+
+    - name: Exiger le démon et les minuteurs actifs, et le service de connexion activé
+      ansible.builtin.assert:
+        that:
+          - (linux_test_units.results[:3] | map(attribute='status.ActiveState') | unique) == ['active']
+          - linux_test_units.results[3].status.UnitFileState == 'enabled'
+        fail_msg: >-
+          {% for r in linux_test_units.results %}{{ r.item }} : ActiveState={{ r.status.ActiveState }},
+          UnitFileState={{ r.status.UnitFileState }}, Result={{ r.status.Result }} ; {% endfor %}
+
+    - name: Retirer les services de test
+      ansible.builtin.include_role:
+        name: background_service
+      vars:
+        background_service_state: absent
+        background_service_name: "{{ linux_test.name }}"
+        background_service_description: "Test CI {{ linux_test.kind }}"
+        background_service_command: []
+        background_service_kind: "{{ linux_test.kind }}"
+        background_service_log: "{{ autonomy_log_dir }}/{{ linux_test.name }}.log"
+        background_service_system: false
+        background_service_restart: false
+        background_service_interval_seconds: "{{ linux_test.interval }}"
+        background_service_hour: "{{ linux_test.hour }}"
+      loop: "{{ linux_test_services }}"
+      loop_control:
+        loop_var: linux_test
+
+    - name: Vérifier que les unités ont disparu
+      ansible.builtin.stat:
+        path: "{{ autonomy_agents_dir }}/{{ item.name }}.service"
+      loop: "{{ linux_test_services }}"
+      register: linux_test_gone
+
+    - name: Exiger le retrait complet
+      ansible.builtin.assert:
+        that: linux_test_gone.results | selectattr('stat.exists') | list | length == 0
