@@ -34,3 +34,7 @@ runners:
         service_cpu_limit = "{{ gitlab_runner_service_cpu_limit }}"
         service_memory_request = "{{ gitlab_runner_service_memory_request }}"
         service_memory_limit = "{{ gitlab_runner_service_memory_limit }}"
+        # Table TOML en dernier : toute clé écrite après cet en-tête appartiendrait au sélecteur de nœud.
+        # Architecture du nœud (sinon le runner prend le helper amd64 par défaut : échec sur Apple Silicon).
+        [runners.kubernetes.node_selector]
+          "kubernetes.io/arch" = "{{ gitlab_runner_node_arch }}"

@@ -70,6 +70,47 @@
       Lire https://links.sonatype.com/products/nxrm/ce-eula puis passer nexus_accept_eula à true.
   when: not nexus_accept_eula and not nexus_eula.json.accepted
 
+- name: Lire la prise d'acte de la télémétrie obligatoire
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/system/mandatory-telemetry-acknowledgement"
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+  register: nexus_telemetry
+  no_log: true
+
+- name: Prendre acte de la télémétrie obligatoire (seulement si nexus_accept_telemetry est vrai dans l'inventaire)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/system/mandatory-telemetry-acknowledgement"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { acknowledgement: true }
+    status_code: [200, 204]
+  when: nexus_accept_telemetry and not (nexus_telemetry.json.acknowledgement | bool)
+  changed_when: true
+  no_log: true
+
+- name: Enregistrer l'accès anonyme désactivé (étape de l'assistant de premier démarrage ; l'état ne change pas)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/anonymous"
+    method: PUT
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { enabled: false, userId: anonymous, realmName: NexusAuthorizingRealm }
+    status_code: [200]
+  # Envoyé à chaque passage : sans effet sur l'état (désactivé), il marque l'étape de l'assistant comme faite.
+  # (L'API qui liste ces étapes est interne à l'interface, donc derrière le SSO : pas lisible par Ansible.)
+  changed_when: false
+  no_log: true
+
 - name: Lire les capacités de Nexus
   ansible.builtin.uri:
     url: "{{ nexus_api }}/capabilities"

@@ -18,6 +18,14 @@ verify:
     url: https://{{ nexus_host }}
     userEnv: DEVZONE_NEXUS_CI_USER
     passwordEnv: DEVZONE_NEXUS_CI_PASSWORD
+  pipeline:
+    gitlabURL: https://{{ gitlab_host }}
+    tokenEnv: DEVZONE_GITLAB_TOKEN
+    group: {{ gitlab_deploy_group }}
+    project: {{ verify_pipeline_project }}
+    ciConfig: {{ verify_pipeline_ci | to_json }}
+    artifactPath: "{{ verify_pipeline_artifact }}"
+    timeout: {{ verify_pipeline_timeout }}
   sso:
     zitadelURL: https://{{ identity_host }}
     startURL: https://{{ portal_host }}/

@@ -3,7 +3,8 @@
 #   - sauvegardes relues dans le cluster (pg_restore --list, tar -t) ;
 #   - routes : code attendu sans session (302 SSO, 200 public, 401 authentification de l'outil) ;
 #   - SSO de bout en bout : une connexion admin ouvre tout ; un compte sans rôle reçoit 403 partout ;
-#   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer.
+#   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer ;
+#   - pipeline : un vrai pipeline GitLab (runner, CA, Nexus) lit une dépendance et publie un artefact.
 #   ansible-playbook verify.yml
 - name: Vérifier la plateforme devzone
   hosts: devzone
@@ -19,6 +20,7 @@
         DEVZONE_ADMIN_PASSWORD: "{{ identity_admin_password }}"
         DEVZONE_NEXUS_CI_USER: "{{ nexus_ci_user }}"
         DEVZONE_NEXUS_CI_PASSWORD: "{{ nexus_ci_password }}"
+        DEVZONE_GITLAB_TOKEN: "{{ gitlab_api_token }}"
       register: verify_result
       changed_when: false
       failed_when: false

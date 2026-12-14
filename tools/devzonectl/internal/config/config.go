@@ -50,7 +50,17 @@ type Config struct {
 	} `json:"backup"`
 	Verify struct {
 		Routes []Route `json:"routes"`
-		Nexus  struct {
+		// Pipeline : vrai pipeline GitLab (runner, Nexus) ; jeton GitLab fourni par Ansible (variable d'environnement)
+		Pipeline struct {
+			GitLabURL    string `json:"gitlabURL"`
+			TokenEnv     string `json:"tokenEnv"`
+			Group        string `json:"group"`
+			Project      string `json:"project"`
+			CIConfig     string `json:"ciConfig"`
+			ArtifactPath string `json:"artifactPath"` // {id} remplacé par l'identifiant du pipeline
+			Timeout      string `json:"timeout"`
+		} `json:"pipeline"`
+		Nexus struct {
 			URL string `json:"url"`
 			// Variables d'environnement portant les identifiants du compte CI (fournis par Ansible depuis le coffre).
 			UserEnv     string `json:"userEnv"`
