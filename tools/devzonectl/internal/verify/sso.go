@@ -26,8 +26,11 @@ type SSO struct {
 	StartURL      string
 	UserinfoURL   string
 	ProtectedURLs []string
-	AdminLogin    string
-	AdminPassword string
+	// IdentityChecks : services qui doivent reconnaître l'utilisateur connecté à Zitadel (connexion unique réelle,
+	// pas seulement une page accessible) ; la réponse doit contenir son identifiant Zitadel.
+	IdentityChecks []IdentityCheck
+	AdminLogin     string
+	AdminPassword  string
 }
 
 // Run exécute le scénario et renvoie la liste des écarts (vide = succès).
@@ -63,6 +66,17 @@ func (s *SSO) Run(ctx context.Context) (failures []string, err error) {
 	for _, u := range s.ProtectedURLs {
 		if code := status(ctx, admin, u); code != http.StatusOK {
 			failures = append(failures, fmt.Sprintf("admin : %s → %d au lieu de 200", u, code))
+		}
+	}
+	if len(s.IdentityChecks) > 0 {
+		adminID, ierr := s.userID(ctx, api, s.AdminLogin)
+		if ierr != nil {
+			return failures, fmt.Errorf("identifiant Zitadel de l'admin : %w", ierr)
+		}
+		for _, c := range s.IdentityChecks {
+			if body, code := fetch(ctx, admin, c); code/100 != 2 || !strings.Contains(body, adminID) {
+				failures = append(failures, fmt.Sprintf("admin : %s ne reconnaît pas l'utilisateur connecté (HTTP %d)", c.Name, code))
+			}
 		}
 	}
 
@@ -223,4 +237,49 @@ func status(ctx context.Context, c *http.Client, u string) int {
 	}
 	resp.Body.Close()
 	return resp.StatusCode
+}
+
+// IdentityCheck décrit une requête qui renvoie l'utilisateur courant d'un service.
+type IdentityCheck struct {
+	Name        string `json:"name"`
+	Method      string `json:"method"`
+	URL         string `json:"url"`
+	Body        string `json:"body"`
+	ContentType string `json:"contentType"`
+}
+
+// userID renvoie l'identifiant Zitadel du compte de connexion login.
+func (s *SSO) userID(ctx context.Context, api *http.Client, login string) (string, error) {
+	res, err := s.call(ctx, api, http.MethodPost, "/v2/users", map[string]any{"queries": []any{
+		map[string]any{"loginNameQuery": map[string]any{"loginName": login}}}})
+	if err != nil {
+		return "", err
+	}
+	list, _ := res["result"].([]any)
+	if len(list) != 1 {
+		return "", fmt.Errorf("compte %q introuvable", login)
+	}
+	id, _ := list[0].(map[string]any)["userId"].(string)
+	if id == "" {
+		return "", fmt.Errorf("identifiant absent pour %q", login)
+	}
+	return id, nil
+}
+
+// fetch envoie la requête d'identité avec la session du navigateur simulé.
+func fetch(ctx context.Context, c *http.Client, ic IdentityCheck) (string, int) {
+	req, err := http.NewRequestWithContext(ctx, ic.Method, ic.URL, strings.NewReader(ic.Body))
+	if err != nil {
+		return "", 0
+	}
+	if ic.ContentType != "" {
+		req.Header.Set("Content-Type", ic.ContentType)
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return "", 0
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return string(b), resp.StatusCode
 }

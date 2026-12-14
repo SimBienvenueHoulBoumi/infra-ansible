@@ -98,6 +98,24 @@
   changed_when: true
   no_log: true
 
+- name: Activer Rut Auth (identité transmise par le middleware SSO, connexion unique)
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/capabilities"
+    method: POST
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      type: rutauth
+      enabled: true
+      properties: { httpHeader: "{{ nexus_sso_header }}" }
+    status_code: [200, 201]
+  when: nexus_capabilities.json | selectattr('type', 'equalto', 'rutauth') | list | length == 0
+  changed_when: true
+  no_log: true
+
 - name: Lire les realms actifs
   ansible.builtin.uri:
     url: "{{ nexus_api }}/security/realms/active"

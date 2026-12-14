@@ -242,7 +242,13 @@ nexus_repositories:
 # juridiquement : décision de l'utilisateur (acceptée le 2026-12-13).
 nexus_accept_eula: true
 # Realms actifs, dans l'ordre : comptes Nexus, jetons Docker (docker login) et npm (npm login)
-nexus_realms: [NexusAuthenticatingRealm, DockerToken, NpmToken]
+# rutauth-realm : connexion unique, Nexus accepte l'identité transmise par le middleware SSO (en-tête
+# nexus_sso_header, effacé à l'entrée de toutes les routes Nexus pour ne jamais venir du client)
+nexus_realms: [NexusAuthenticatingRealm, DockerToken, NpmToken, rutauth-realm]
+nexus_sso_header: X-Auth-Request-User
+# Rôles du projet Zitadel de la plateforme (identity_project) → rôles Nexus (comptes créés par la sonde nexususers)
+nexus_sso_role_mapping:
+  nexus: [nx-admin]
 # Dépôts créés d'office par Nexus, en doublon avec la convention <format>-proxy/-hosted/-group : retirés
 nexus_default_repositories_removed:
   - maven-central
@@ -288,6 +294,23 @@ sso_roles:
   - { key: nexus, displayName: Nexus }
   - { key: argocd-lecture, displayName: Argo CD en lecture }
   - { key: argocd-admin, displayName: Argo CD en administration }
+# Clients OIDC de la plateforme : pour chacun, le rôle sso crée l'application dans le projet Zitadel identity_project
+# (rôles du projet dans le claim « groups ») et range clientId/clientSecret dans le secret indiqué.
+# Ajouter un service qui parle OIDC = une entrée ici + sa configuration côté service (voir README).
+sso_oidc_clients:
+  - name: oauth2-proxy
+    namespace: "{{ sso_namespace }}"
+    secret: oauth2-proxy-oidc
+    labels: {}
+    redirect_uris: ["https://{{ sso_host }}/oauth2/callback"]
+    post_logout_uris: ["https://{{ portal_host }}"]
+  - name: argocd
+    namespace: "{{ argocd_namespace }}"
+    secret: argocd-oidc
+    # Argo CD ne lit que les secrets portant ce label
+    labels: { app.kubernetes.io/part-of: argocd }
+    redirect_uris: ["https://{{ argocd_host }}/auth/callback"]
+    post_logout_uris: ["https://{{ argocd_host }}"]
 # Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
 sso_admin_username: "{{ identity_admin_user }}@{{ identity_first_org }}.{{ identity_host }}"
 # Rôles attribués au compte admin de la plateforme
@@ -332,6 +355,14 @@ verify_sso_protected:
   - "https://{{ portal_host }}/"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ nexus_host }}/"
+# Services qui doivent reconnaître l'utilisateur connecté à Zitadel (connexion unique réelle) : la réponse de la
+# requête doit contenir son identifiant Zitadel. Ajouter ici tout service branché sur la connexion unique.
+verify_sso_identity:
+  - name: nexus
+    method: POST
+    url: "https://{{ nexus_host }}/service/extdirect"
+    contentType: application/json
+    body: '{"action":"rapture_Security","method":"getUser","data":null,"type":"rpc","tid":1}'
 
 # GitLab CE (image Omnibus) : base CloudNativePG, connexion par Zitadel, registre = Harbor (désactivé dans GitLab).
 gitlab_namespace: gitlab
@@ -417,14 +448,14 @@ reaper_tunnel_grace: 5m
 # Sondes (dépôt séparé devzone-probes, une sonde par paquet) : version épinglée par un tag, compilée et
 # configurée par le rôle probes. Mettre à jour = publier un tag dans devzone-probes puis changer probes_version.
 probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
-probes_version: v0.2.0
+probes_version: v0.4.0
 probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
-probes_periodic: [cluster, reaper, http, load]
+probes_periodic: [cluster, reaper, http, load, nexususers]
 # Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
 # load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
 load_cpu_percent: 85

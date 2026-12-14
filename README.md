@@ -204,6 +204,37 @@ Phases suivantes (non codées) : une organisation = namespaces dédiés (étique
 Argo CD, droits liés aux groupes OIDC, `NetworkPolicy` entre organisations, `ResourceQuota`, connexion
 Argo CD par Zitadel, protection du portail.
 
+## Connexion unique (Zitadel) : fonctionnement et ajout d'un service
+
+Une connexion à Zitadel ouvre tous les services auxquels le compte a droit, sans retaper de mot de passe tant que
+la session est valide. Les droits sont les **rôles du projet Zitadel** `identity_project` (claim `groups`).
+
+| Service | Mécanisme | Après la connexion Zitadel |
+|---|---|---|
+| Portail, tableau de bord Traefik | middleware SSO (oauth2-proxy) | accès direct |
+| GitLab | OIDC, redirection automatique | accès direct (secours local : `/users/sign_in?auto_sign_in=false`) |
+| Argo CD | OIDC (`sso_oidc_clients`), droits par rôle (`argocd-admin`, `argocd-lecture`) | un clic « Zitadel » (Argo CD n'a pas de redirection automatique) ; compte `admin` local désactivé |
+| Nexus | middleware SSO + en-tête d'identité (realm Rut Auth) + comptes synchronisés (sonde `nexususers`) | accès direct |
+| Harbor | OIDC | un clic « Login via OIDC » (pas de redirection automatique) |
+
+**Ajouter un service** (choisir le premier cas qui s'applique) :
+
+1. **Le service parle OIDC** : ajouter une entrée à `sso_oidc_clients` (nom, namespace, secret, labels,
+   adresses de retour). Le rôle `sso` crée l'application Zitadel et range `clientId` / `clientSecret` dans ce
+   secret ; configurer le service avec l'émetteur `https://{{ identity_host }}`, ce secret, et ses droits à
+   partir du claim `groups`. Ajouter le rôle d'accès à `sso_roles`.
+2. **Le service accepte une identité par en-tête** (proxy d'authentification) : protéger sa route avec le
+   middleware `sso-<rôle>`, **effacer l'en-tête d'identité à l'entrée de toutes ses routes** (middleware
+   `headers`, comme `strip-identity` de Nexus), et **n'autoriser l'accès au pod que depuis Traefik**
+   (NetworkPolicy, comme `nexus-depuis-traefik-seulement`) : sinon un client, ou n'importe quel pod du cluster
+   joignant directement le Service (un job CI par exemple), pourrait forger l'en-tête et se faire passer pour un
+   autre, y compris un administrateur.
+3. **Sinon** : protéger sa route avec le middleware `sso-<rôle>` (connexion Zitadel et rôle exigés) ; le service
+   garde alors sa propre connexion derrière.
+
+Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'utilisateur courant du service :
+`verify.yml` prouve alors que le service reconnaît l'utilisateur connecté à Zitadel.
+
 ## Registre Harbor utilisable par le cluster
 
 - Les pods tirent directement leurs images de Harbor : `image: harbor.devzone.localhost/<projet>/<image>:<tag>`.

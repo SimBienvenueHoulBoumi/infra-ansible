@@ -1,0 +1,86 @@
+---
+# Un client OIDC de la plateforme (élément de sso_oidc_clients) : application OIDC dans le projet Zitadel
+# identity_project (les rôles du projet arrivent dans le claim « groups »), identifiants rangés dans un secret du
+# namespace du service. Idempotent : une application existante est reprise ; son secret client n'est régénéré que
+# si le secret Kubernetes manque (Zitadel ne le relit jamais).
+
+- name: Chercher l'application OIDC {{ sso_client.name }}
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/_search"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      queries:
+        - nameQuery: { name: "{{ sso_client.name }}", method: TEXT_QUERY_METHOD_EQUALS }
+  register: sso_client_search
+  no_log: true
+
+- name: Lire les identifiants déjà rangés pour {{ sso_client.name }}
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sso_client.namespace }}"
+    name: "{{ sso_client.secret }}"
+  register: sso_client_secret
+  no_log: true
+
+- name: Créer l'application OIDC {{ sso_client.name }}
+  ansible.builtin.uri:
+    url: "{{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/oidc"
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ sso_client.name }}"
+      redirectUris: "{{ sso_client.redirect_uris }}"
+      postLogoutRedirectUris: "{{ sso_client.post_logout_uris }}"
+      responseTypes: [OIDC_RESPONSE_TYPE_CODE]
+      grantTypes: [OIDC_GRANT_TYPE_AUTHORIZATION_CODE, OIDC_GRANT_TYPE_REFRESH_TOKEN]
+      appType: OIDC_APP_TYPE_WEB
+      authMethodType: OIDC_AUTH_METHOD_TYPE_BASIC
+      idTokenUserinfoAssertion: true
+      idTokenRoleAssertion: true
+  register: sso_client_created
+  when: sso_client_search.json.result is not defined
+  changed_when: true
+  no_log: true
+
+- name: Régénérer le secret client si ses identifiants ne sont pas rangés, pour {{ sso_client.name }}
+  ansible.builtin.uri:
+    url: >-
+      {{ sso_zitadel }}/management/v1/projects/{{ sso_project_id }}/apps/{{ sso_client_search.json.result[0].id }}/oidc_config/_generate_client_secret
+    method: POST
+    headers: "{{ sso_headers }}"
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: {}
+  register: sso_client_regen
+  when:
+    - sso_client_search.json.result is defined
+    - sso_client_secret.resources | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Ranger les identifiants dans un secret Kubernetes, pour {{ sso_client.name }}
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: "{{ sso_client.secret }}"
+        namespace: "{{ sso_client.namespace }}"
+        labels: "{{ sso_client.labels }}"
+      stringData:
+        clientId: >-
+          {{ sso_client_created.json.clientId if sso_client_search.json.result is not defined
+             else sso_client_search.json.result[0].oidcConfig.clientId }}
+        clientSecret: >-
+          {{ sso_client_created.json.clientSecret if sso_client_search.json.result is not defined
+             else sso_client_regen.json.clientSecret }}
+  when: sso_client_search.json.result is not defined or sso_client_secret.resources | length == 0
+  no_log: true

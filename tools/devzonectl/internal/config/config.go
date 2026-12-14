@@ -57,11 +57,18 @@ type Config struct {
 			PasswordEnv string `json:"passwordEnv"`
 		} `json:"nexus"`
 		SSO struct {
-			ZitadelURL    string   `json:"zitadelURL"`
-			StartURL      string   `json:"startURL"`
-			UserinfoURL   string   `json:"userinfoURL"`
-			ProtectedURLs []string `json:"protectedURLs"`
-			AdminLogin    string   `json:"adminLogin"`
+			ZitadelURL     string   `json:"zitadelURL"`
+			StartURL       string   `json:"startURL"`
+			UserinfoURL    string   `json:"userinfoURL"`
+			ProtectedURLs  []string `json:"protectedURLs"`
+			IdentityChecks []struct {
+				Name        string `json:"name"`
+				Method      string `json:"method"`
+				URL         string `json:"url"`
+				Body        string `json:"body"`
+				ContentType string `json:"contentType"`
+			} `json:"identityChecks"`
+			AdminLogin string `json:"adminLogin"`
 			// AdminPasswordEnv nomme la variable d'environnement qui porte le mot de passe admin (fournie par
 			// Ansible depuis le coffre au moment de l'exécution : jamais écrite dans un fichier).
 			AdminPasswordEnv string `json:"adminPasswordEnv"`

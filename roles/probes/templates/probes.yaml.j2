@@ -38,3 +38,17 @@ probes:
     interval: {{ access_forward_interval }}
     startGrace: {{ access_forward_start_grace }}
     failures: {{ access_forward_failures }}
+  # Comptes Nexus synchronisés avec les rôles Zitadel (connexion unique par en-tête, realm Rut Auth) ; jeton
+  # Zitadel et compte admin Nexus lus dans les secrets du cluster, jamais sur disque
+  nexususers:
+    kubectl: {{ kubectl_bin }}
+    context: {{ minikube_profile }}
+    caFile: {{ certs_ca_file }}
+    zitadelUrl: https://{{ identity_host }}
+    zitadelToken: {namespace: {{ identity_namespace }}, name: iam-admin-pat, key: pat}
+    project: {{ identity_project }}
+    nexusUrl: https://{{ nexus_host }}
+    nexusAdminUser: {namespace: {{ nexus_namespace }}, name: nexus-admin, key: username}
+    nexusAdminPassword: {namespace: {{ nexus_namespace }}, name: nexus-admin, key: password}
+    roleMapping: {{ nexus_sso_role_mapping | to_json }}
+

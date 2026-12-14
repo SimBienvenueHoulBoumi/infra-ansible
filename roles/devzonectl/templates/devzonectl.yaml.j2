@@ -23,6 +23,7 @@ verify:
     startURL: https://{{ portal_host }}/
     userinfoURL: https://{{ sso_host }}/oauth2/userinfo
     protectedURLs: {{ verify_sso_protected | to_json }}
+    identityChecks: {{ verify_sso_identity | to_json }}
     adminLogin: {{ sso_admin_username }}
     adminPasswordEnv: DEVZONE_ADMIN_PASSWORD
     patNamespace: {{ identity_namespace }}
