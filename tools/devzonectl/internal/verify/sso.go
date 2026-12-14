@@ -84,7 +84,7 @@ func (s *SSO) Run(ctx context.Context) (failures []string, err error) {
 	const user, password = "devzonectl-verify-sans-role", "Verify-Sans-Role-9!"
 	created, err := s.call(ctx, api, http.MethodPost, "/v2/users/human", map[string]any{
 		"username": user, "profile": map[string]any{"givenName": "Verify", "familyName": "SansRole"},
-		"email":    map[string]any{"email": "verify@devzone.localhost", "isVerified": true},
+		"email":    map[string]any{"email": "verify@devzone.invalid", "isVerified": true},
 		"password": map[string]any{"password": password, "changeRequired": false},
 	})
 	if err != nil {

@@ -168,8 +168,9 @@
       {{ operator_deploy.spec.template.spec.containers[0] | combine({
            'image': operator_image,
            'imagePullPolicy': 'Never',
-           'args': operator_deploy.spec.template.spec.containers[0].args
-                   + ['--exclude-org-ids=' ~ operator_platform_org.json.org.id]}) }}
+           'args': (operator_deploy.spec.template.spec.containers[0].args
+                    | reject('match', '^--zitadel-host=') | list)
+                   + ['--zitadel-host=' ~ identity_host, '--exclude-org-ids=' ~ operator_platform_org.json.org.id]}) }}
   ansible.builtin.set_fact:
     operator_final: >-
       {{ (operator_manifests | rejectattr('kind', 'equalto', 'Deployment') | list)

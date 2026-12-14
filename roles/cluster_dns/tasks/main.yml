@@ -1,5 +1,5 @@
 ---
-# Résolution de *.devzone.localhost à l'intérieur du cluster.
+# Résolution de *.<devzone_domain> à l'intérieur du cluster.
 # - Pods : règle CoreDNS qui réécrit ces noms vers le service Traefik (Harbor et Argo CD joignent Zitadel).
 # - VM : DaemonSet qui maintient /etc/hosts de la VM (le moteur de conteneurs tire les images de Harbor).
 # Les deux suivent l'adresse réelle du service Traefik : rien n'est figé.

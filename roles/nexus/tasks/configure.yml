@@ -139,6 +139,28 @@
   changed_when: true
   no_log: true
 
+- name: Mettre à jour l'URL publique de Nexus si elle a changé (changement de domaine)
+  vars:
+    nexus_baseurl: "{{ nexus_capabilities.json | selectattr('type', 'equalto', 'baseurl') | first }}"
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/capabilities/{{ nexus_baseurl.id }}"
+    method: PUT
+    url_username: "{{ nexus_admin_user }}"
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      type: baseurl
+      enabled: true
+      properties: { url: "https://{{ nexus_host }}", force: "false" }
+    status_code: [200, 204]
+  when:
+    - nexus_capabilities.json | selectattr('type', 'equalto', 'baseurl') | list | length > 0
+    - nexus_baseurl.properties.url != 'https://' ~ nexus_host
+  changed_when: true
+  no_log: true
+
 - name: Activer Rut Auth (identité transmise par le middleware SSO, connexion unique)
   ansible.builtin.uri:
     url: "{{ nexus_api }}/capabilities"
