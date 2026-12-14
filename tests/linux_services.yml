@@ -54,9 +54,8 @@
           - (linux_test_units.results[:3] | map(attribute='status.ActiveState') | unique) == ['active']
           - linux_test_units.results[3].status.UnitFileState == 'enabled'
         fail_msg: >-
-          {{ linux_test_units.results | map(attribute='item')
-             | zip(linux_test_units.results | map(attribute='status.ActiveState'),
-                   linux_test_units.results | map(attribute='status.UnitFileState')) | list }}
+          {% for r in linux_test_units.results %}{{ r.item }} : ActiveState={{ r.status.ActiveState }},
+          UnitFileState={{ r.status.UnitFileState }}, Result={{ r.status.Result }} ; {% endfor %}
 
     - name: Retirer les services de test
       ansible.builtin.include_role:
