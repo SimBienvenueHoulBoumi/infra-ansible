@@ -4,7 +4,7 @@
 //	devzonectl -config … backup                     # toutes les bases et tous les volumes
 //	devzonectl -config … restore db <nom>           # seulement si la base est vide
 //	devzonectl -config … restore files <nom>        # seulement si le dossier est vide
-//	devzonectl -config … verify routes|sso|backups|nexus|all
+//	devzonectl -config … verify routes|sso|backups|nexus|pipeline|all
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,7 +40,7 @@ func main() {
 
 func run(ctx context.Context, cfgPath string, args []string) error {
 	if len(args) == 0 {
-		return errors.New("commande attendue : backup | restore db <nom> | restore files <nom> [--merge] | verify routes|sso|backups|nexus|all")
+		return errors.New("commande attendue : backup | restore db <nom> | restore files <nom> [--merge] | verify routes|sso|backups|nexus|pipeline|all")
 	}
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
@@ -58,7 +59,7 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 		return runRestore(ctx, cfg, args[1], args[2], merge)
 	case "verify":
 		if len(args) != 2 {
-			return errors.New("usage : verify routes|sso|backups|nexus|all")
+			return errors.New("usage : verify routes|sso|backups|nexus|pipeline|all")
 		}
 		return runVerify(ctx, cfg, args[1])
 	default:
@@ -198,6 +199,31 @@ func runVerify(ctx context.Context, cfg *config.Config, what string) error {
 		failures = append(failures, f...)
 		fmt.Printf("nexus : %d écart(s)\n", len(f))
 	}
+	if what == "pipeline" || what == "all" {
+		pc := cfg.Verify.Pipeline
+		nx := cfg.Verify.Nexus
+		token, user, pw := os.Getenv(pc.TokenEnv), os.Getenv(nx.UserEnv), os.Getenv(nx.PasswordEnv)
+		if token == "" || user == "" || pw == "" {
+			return fmt.Errorf("jeton GitLab ou compte CI Nexus absents (%s, %s, %s) : lancer via verify.yml", pc.TokenEnv, nx.UserEnv, nx.PasswordEnv)
+		}
+		timeout, err := time.ParseDuration(pc.Timeout)
+		if err != nil {
+			return fmt.Errorf("verify.pipeline.timeout : %w", err)
+		}
+		client, err := httpx.NewClient(cfg.CAFile, nil)
+		if err != nil {
+			return err
+		}
+		pl := &verify.Pipeline{Client: client, GitLabURL: pc.GitLabURL, Token: token, Group: pc.Group, Project: pc.Project,
+			CIConfig: pc.CIConfig, NexusURL: nx.URL, NexusUser: user, NexusPass: pw, Timeout: timeout, Poll: 5 * time.Second,
+			ArtifactFn: func(id int) string { return strings.ReplaceAll(pc.ArtifactPath, "{id}", strconv.Itoa(id)) }}
+		f, err := pl.Run(ctx)
+		if err != nil {
+			return err
+		}
+		failures = append(failures, f...)
+		fmt.Printf("pipeline : %d écart(s)\n", len(f))
+	}
 	if what == "sso" || what == "all" {
 		f, err := verifySSO(ctx, cfg)
 		if err != nil {
@@ -206,7 +232,7 @@ func runVerify(ctx context.Context, cfg *config.Config, what string) error {
 		failures = append(failures, f...)
 		fmt.Printf("sso : %d écart(s)\n", len(f))
 	}
-	if what != "routes" && what != "sso" && what != "backups" && what != "nexus" && what != "all" {
+	if what != "routes" && what != "sso" && what != "backups" && what != "nexus" && what != "pipeline" && what != "all" {
 		return fmt.Errorf("vérification inconnue : %s", what)
 	}
 	for _, f := range failures {

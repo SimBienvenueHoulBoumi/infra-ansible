@@ -83,6 +83,8 @@ gitlab_runner_quota_memory_limits: "10Gi"
 # Priorité des jobs : sous la plateforme (0), sans préemption
 gitlab_runner_priority_class: gitlab-ci-jobs
 gitlab_runner_priority_value: -100
+# Architecture des nœuds (celle de la machine : le nœud minikube est natif) ; choisit aussi l'image helper du runner
+gitlab_runner_node_arch: "{{ {'x86_64': 'amd64', 'amd64': 'amd64', 'aarch64': 'arm64', 'arm64': 'arm64'}[ansible_facts['architecture']] }}"
 
 # Namespaces surveillés par Argo CD (en plus d'argocd) : devzone-argocd contient
 # les Applications générées par devzone, qu'on ne modifie pas à la main.
@@ -226,6 +228,9 @@ nexus_repositories:
 # Sans acceptation, Nexus bloque une partie de ses fonctions (dont le registre Docker). L'accepter engage
 # juridiquement : décision de l'utilisateur (acceptée le 2026-12-13).
 nexus_accept_eula: true
+# Prise d'acte de la télémétrie obligatoire de l'édition Community (données d'usage envoyées à Sonatype) :
+# décision de l'utilisateur (prise d'acte le 2026-12-14). Sans elle, l'assistant de Nexus reste bloqué.
+nexus_accept_telemetry: true
 # Realms actifs, dans l'ordre : comptes Nexus, jetons Docker (docker login) et npm (npm login)
 # rutauth-realm : connexion unique, Nexus accepte l'identité transmise par le middleware SSO (en-tête
 # nexus_sso_header, effacé à l'entrée de toutes les routes Nexus pour ne jamais venir du client)
@@ -338,6 +343,22 @@ verify_sso_protected:
   - "https://{{ portal_host }}/"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ nexus_host }}/"
+# Vrai pipeline GitLab (devzonectl verify pipeline) : exécuté par le runner de la plateforme, il lit une dépendance
+# via Nexus avec le compte CI et la CA locale, puis publie un artefact propre au pipeline, relu ensuite dans Nexus.
+verify_pipeline_project: devzone-verify
+verify_pipeline_timeout: 10m
+verify_pipeline_artifact: "/repository/maven-hosted/dev/devzone/pipeline/{id}/pipeline-{id}.txt"
+verify_pipeline_ci: |
+  # Pipeline de vérification de la plateforme (devzonectl verify pipeline) : ne pas modifier à la main.
+  verify:
+    image: curlimages/curl:8.17.0
+    script:
+      - curl -fsS --cacert "$DEVZONE_CA_FILE" -u "$NEXUS_USER:$NEXUS_PASSWORD" -o /dev/null "${NEXUS_MAVEN_URL}junit/junit/4.13.2/junit-4.13.2.pom"
+      - echo "pipeline $CI_PIPELINE_ID" > artefact.txt
+      - >-
+        curl -fsS --cacert "$DEVZONE_CA_FILE" -u "$NEXUS_USER:$NEXUS_PASSWORD" --upload-file artefact.txt
+        "${NEXUS_MAVEN_DEPLOY_URL}dev/devzone/pipeline/${CI_PIPELINE_ID}/pipeline-${CI_PIPELINE_ID}.txt"
+
 # Services qui doivent reconnaître l'utilisateur connecté à Zitadel (connexion unique réelle) : la réponse de la
 # requête doit contenir son identifiant Zitadel. Ajouter ici tout service branché sur la connexion unique.
 verify_sso_identity:
@@ -421,6 +442,9 @@ gitlab_ci_variables:
   - { key: NEXUS_COMPOSER_URL, value: "https://{{ nexus_host }}/repository/composer-proxy/" }
   - { key: NEXUS_USER, value: "{{ nexus_ci_user }}", masked: true }
   - { key: NEXUS_PASSWORD, value: "{{ nexus_ci_password }}", masked: true }
+  # CA locale, en variable de type fichier : la variable contient le chemin du certificat dans le job
+  # (curl --cacert "$DEVZONE_CA_FILE", npm config set cafile, pip --cert, etc.)
+  - { key: DEVZONE_CA_FILE, value: "{{ lookup('ansible.builtin.file', certs_ca_file) }}", type: file }
 
 # Sonde reaper (devzone-probes, lancée à chaque passage de la surveillance) : un « minikube start » plus vieux
 # que reaper_max_start_age est considéré bloqué ; un tunnel SSH minikube orphelin (qui ne porte plus le port de

@@ -221,6 +221,12 @@
                   pathType: Prefix
                   backend:
                     service: { name: nexus, port: { name: http } }
+                # Appels internes de l'interface : derrière le SSO comme elle (le realm Rut Auth authentifie chaque
+                # requête, sans session) ; plus long que /service/rest (route API), donc prioritaire
+                - path: /service/rest/internal
+                  pathType: Prefix
+                  backend:
+                    service: { name: nexus, port: { name: http } }
     # Outils de build (Maven, npm, pip) et API : pas de connexion par navigateur possible, donc pas de SSO ;
     # Nexus y applique sa propre authentification (identifiant, jeton). Chemins plus longs : prioritaires sur « / ».
     - apiVersion: networking.k8s.io/v1

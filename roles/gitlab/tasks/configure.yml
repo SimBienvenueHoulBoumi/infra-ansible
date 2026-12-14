@@ -49,7 +49,7 @@
   register: gitlab_ci_vars
   no_log: true
 
-- name: Créer ou mettre à jour les variables CI/CD (identifiants Nexus masqués)
+- name: Créer ou mettre à jour les variables CI/CD (identifiants Nexus masqués, CA locale en fichier)
   vars:
     gitlab_current: "{{ gitlab_ci_vars.json | selectattr('key', 'equalto', item.key) | list }}"
   ansible.builtin.uri:
@@ -63,6 +63,7 @@
       key: "{{ item.key }}"
       value: "{{ item.value }}"
       masked: "{{ item.masked if item.masked is defined else false }}"
+      variable_type: "{{ item.type if item.type is defined else 'env_var' }}"
       raw: true
     status_code: [200, 201]
   loop: "{{ gitlab_ci_variables }}"
@@ -71,6 +72,7 @@
   when: >-
     gitlab_current | length == 0 or gitlab_current[0].value != item.value
     or gitlab_current[0].masked != (item.masked if item.masked is defined else false)
+    or gitlab_current[0].variable_type != (item.type if item.type is defined else 'env_var')
   changed_when: true
   no_log: true
 
