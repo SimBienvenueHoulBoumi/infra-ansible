@@ -1,0 +1,12 @@
+---
+# Versions des composants de devzone : une release publiée par composant (tag vX.Y.Z).
+# Seule source des versions : les rôles lisent ces variables, ils ne les redéfinissent jamais.
+# Jamais latest, ni une branche, ni un tag flottant.
+
+# Opérateur d'organisations : dépôt source et version épinglée
+operator_repo: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
+operator_version: v0.1.0
+
+# Sondes de la plateforme : dépôt source et version épinglée
+probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
+probes_version: v0.4.0

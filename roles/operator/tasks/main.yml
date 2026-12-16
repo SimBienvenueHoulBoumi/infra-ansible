@@ -7,7 +7,7 @@
 
 - name: Récupérer le code de l'opérateur (version épinglée)
   ansible.builtin.git:
-    repo: "{{ operator_repo_url }}"
+    repo: "{{ operator_repo }}"
     dest: "{{ operator_src_dir }}"
     version: "{{ operator_version }}"
     accept_newhostkey: true
