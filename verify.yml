@@ -14,6 +14,35 @@
       ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
       tags: [always]
   tasks:
+    # git ls-remote vérifie un tag distant sans cloner le dépôt (le module git ne le permet pas)
+    - name: Vérifier que chaque version épinglée est un tag publié sur son dépôt # noqa: command-instead-of-module
+      vars:
+        devzone_version_repos:
+          - { name: opérateur, repo: "{{ operator_repo }}", version: "{{ operator_version }}" }
+          - { name: sondes, repo: "{{ probes_repo }}", version: "{{ probes_version }}" }
+      ansible.builtin.command:
+        cmd: "git ls-remote --tags {{ item.repo }} refs/tags/{{ item.version }}"
+      loop: "{{ devzone_version_repos }}"
+      loop_control:
+        label: "{{ item.name }} {{ item.version }}"
+      delegate_to: localhost
+      changed_when: false
+      failed_when: false
+      register: verify_versions
+
+    - name: Échouer si un tag publié est introuvable
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - item.stdout | trim | length > 0
+        fail_msg: >-
+          {{ item.item.name }} : tag {{ item.item.version }} introuvable sur {{ item.item.repo }}
+          (git ls-remote rc={{ item.rc }}). Publier la release (tag vX.Y.Z) puis mettre à jour versions.yml.
+        quiet: true
+      loop: "{{ verify_versions.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+
     - name: Lancer toutes les vérifications (devzonectl verify all)
       ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} verify all"
       environment:

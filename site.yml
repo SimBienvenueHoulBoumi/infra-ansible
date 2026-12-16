@@ -5,6 +5,22 @@
 - name: Poste de développement devzone (macOS ou Linux)
   hosts: devzone
   pre_tasks:
+    - name: Vérifier le format des versions des composants (versions.yml)
+      vars:
+        devzone_versions: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/inventory/group_vars/devzone/versions.yml') | from_yaml }}"
+      ansible.builtin.assert:
+        that:
+          - item.value is string
+          - item.value is match('^v\d+\.\d+\.\d+$')
+        fail_msg: >-
+          Version invalide pour {{ item.key }} : « {{ item.value }} ».
+          versions.yml n'accepte qu'une release publiée au format vX.Y.Z
+          (jamais latest, une branche ou un tag flottant).
+        quiet: true
+      tags: [always]
+      loop: "{{ devzone_versions | dict2items | selectattr('key', 'search', '_version$') | list }}"
+      loop_control:
+        label: "{{ item.key }}"
     - name: Charger les variables de la plateforme (Darwin ou Linux)
       ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
       tags: [always]
