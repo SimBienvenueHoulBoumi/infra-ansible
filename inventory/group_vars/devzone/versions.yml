@@ -5,8 +5,16 @@
 
 # Opérateur d'organisations : dépôt source et version épinglée
 operator_repo: git@github.com:SimBienvenueHoulBoumi/devzone-org-operator.git
-operator_version: v0.1.0
+operator_version: v0.2.0
 
 # Sondes de la plateforme : dépôt source et version épinglée
 probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
-probes_version: v0.4.0
+probes_version: v0.5.0
+
+# Sentinelle (surveillance, API JSON de la plateforme) : dépôt source et version épinglée (déploiement : phase 2)
+sentinel_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel.git
+sentinel_version: v0.2.0
+
+# Interface web de la sentinelle (portail, supervision) : dépôt source et version épinglée (déploiement : phase 2)
+sentinel_web_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel-web.git
+sentinel_web_version: v0.1.0
