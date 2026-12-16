@@ -86,18 +86,23 @@ le CNI demande `rebuild.yml`.
 ## Versions et retour arrière
 
 Une version de la plateforme est un **commit (ou tag) de ce dépôt**. Elle fige tout ce qui est construit à partir
-d'autres dépôts, par des **tags**, jamais par une branche :
+d'autres dépôts, par des **tags**, jamais par une branche.
 
-| Composant | Variable (inventaire) | Récupéré dans |
+Les versions des composants sont épinglées en un seul endroit : **`inventory/group_vars/devzone/versions.yml`**.
+Chaque composant y déclare une **release publiée** (tag `vX.Y.Z`) et l'URL de son dépôt source ; jamais `latest`,
+une branche ou un tag flottant. `site.yml` vérifie le format de chaque `*_version` et `verify.yml` vérifie que le tag
+existe sur le dépôt source.
+
+| Composant | Variable (`versions.yml`) | Récupéré dans |
 |---|---|---|
 | Opérateur d'organisations | `operator_version` (ex. `v0.1.0`) | `~/.devzone/src/devzone-org-operator` |
 | Sondes | `probes_version` (ex. `v0.4.0`) | `~/.devzone/src/devzone-probes`, compilées sur place |
-| Charts Helm | `*_chart_version` | dépôts Helm publics |
+| Charts Helm | `*_chart_version` (inventaire) | dépôts Helm publics |
 
 Le dossier de travail des dépôts voisins (`../devzone-org-operator`…) n'est jamais modifié par Ansible : les sources
 épinglées sont récupérées à part. L'image de l'opérateur est étiquetée `<version>-<commit>`.
 
-**Monter de version** un composant : publier son tag, changer la variable dans l'inventaire, PR.
+**Monter de version** un composant : publier son tag, changer la variable dans `versions.yml`, PR.
 
 **Revenir à une version antérieure** de la plateforme :
 
