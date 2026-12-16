@@ -1,0 +1,33 @@
+---
+# Vérifications repowarden en CI (obligatoires pour merger : repowarden protect)
+name: repowarden
+
+on:
+  pull_request:
+    # edited : revérifie quand le titre de la PR change (message du commit en squash)
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main, develop]
+  # Lancé par le workflow de release sur sa PR (release-auto)
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write # fix-pr : PR mal visée reciblée
+
+jobs:
+  repowarden:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # historique complet : messages de commit, diff depuis la base
+      # Outils du projet nécessaires au formatage et aux tests, par exemple :
+      # - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      #   with: { node-version: 24, cache: npm }
+      # - run: npm ci
+      - uses: simdevWarden/repowarden@v4
+        with:
+          # strict: true   # outil absent bloquant, une fois l'outillage installé ci-dessus
+          # Seule la branche d'intégration entre dans la principale : une PR
+          # de travail mal visée est reciblée avant les vérifications
+          fix-pr: "true"
