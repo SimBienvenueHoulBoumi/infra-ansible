@@ -20,6 +20,8 @@
         devzone_version_repos:
           - { name: opérateur, repo: "{{ operator_repo }}", version: "{{ operator_version }}" }
           - { name: sondes, repo: "{{ probes_repo }}", version: "{{ probes_version }}" }
+          - { name: sentinelle, repo: "{{ sentinel_repo }}", version: "{{ sentinel_version }}" }
+          - { name: interface web, repo: "{{ sentinel_web_repo }}", version: "{{ sentinel_web_version }}" }
       ansible.builtin.command:
         cmd: "git ls-remote --tags {{ item.repo }} refs/tags/{{ item.version }}"
       loop: "{{ devzone_version_repos }}"
