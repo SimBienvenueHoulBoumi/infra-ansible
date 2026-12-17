@@ -404,28 +404,41 @@
                   pathType: Prefix
                   backend:
                     service: { name: sentinel, port: { name: http } }
-    # Événements des sondes : appel machine avec le jeton (Authorization: Bearer), pas de session. Sans SSO, sinon
-    # l'appel serait redirigé vers Zitadel ; la sentinelle vérifie elle-même le jeton. Chemin plus long que /api : prioritaire.
-    - apiVersion: networking.k8s.io/v1
-      kind: Ingress
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Événements des sondes : appel machine avec le jeton (Authorization: Bearer), pas de session. Un IngressRoute
+# limité au POST (priorité au-dessus des routes de l'Ingress sentinel) laisse les GET du navigateur retomber sur
+# la route /api de l'Ingress sentinel, derrière le SSO : la console reçoit ses événements au lieu d'un 403.
+- name: Exposer les événements des sondes par un IngressRoute limité au POST (sans SSO)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: IngressRoute
       metadata:
         name: sentinel-events
         namespace: "{{ sentinel_namespace }}"
-        annotations:
-          gethomepage.dev/enabled: "false"
-          traefik.ingress.kubernetes.io/router.middlewares: "{{ sentinel_namespace }}-strip-identity@kubernetescrd"
       spec:
-        ingressClassName: traefik
-        rules:
-          - host: "{{ portal_host }}"
-            http:
-              paths:
-                - path: /api/events
-                  pathType: Prefix
-                  backend:
-                    service: { name: sentinel, port: { name: http } }
-  loop_control:
-    label: "{{ item.kind }}/{{ item.metadata.name }}"
+        entryPoints: [websecure]
+        routes:
+          - match: "Host(`{{ portal_host }}`) && Path(`/api/events`) && Method(`POST`)"
+            priority: 100
+            middlewares:
+              - name: strip-identity
+            services:
+              - name: sentinel
+                port: http
+        tls: {}
+
+- name: Supprimer l'ancien Ingress des événements (migration vers l'IngressRoute)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    api_version: networking.k8s.io/v1
+    kind: Ingress
+    name: sentinel-events
+    namespace: "{{ sentinel_namespace }}"
+    state: absent
 
 # Les sondes envoient leurs événements à la sentinelle avec ce jeton. Le rôle probes tourne avant ce rôle, mais le
 # secret n'existe qu'ici : ses tâches « events » (lecture du secret, fichier de jeton 0600, configuration) sont donc

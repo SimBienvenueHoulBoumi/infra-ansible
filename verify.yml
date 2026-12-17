@@ -157,3 +157,14 @@
         ca_path: "{{ certs_ca_file }}"
       changed_when: false
       no_log: true
+
+    # La console lit les événements avec le navigateur : sans session, le GET doit être redirigé vers le SSO (302),
+    # pas refusé par l'ancienne route sans SSO des sondes (403). follow_redirects none : observer le 302 lui-même.
+    - name: Vérifier qu'un GET /api/events sans session est redirigé vers le SSO (302, plus 403)
+      ansible.builtin.uri:
+        url: "https://{{ portal_host }}/api/events"
+        method: GET
+        follow_redirects: none
+        status_code: 302
+        ca_path: "{{ certs_ca_file }}"
+      changed_when: false
