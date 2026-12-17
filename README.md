@@ -474,10 +474,10 @@ ansible-vault view inventory/group_vars/devzone/vault.yml | grep zitadel_admin #
 | Portail (liens de tous les services) | https://devzone.internal | connexion Zitadel | connexion Zitadel |
 | Zitadel (comptes, rôles) | https://zitadel.devzone.internal/ui/console | `vault_zitadel_admin_user` suivi de `@devzone.zitadel.devzone.internal` | `vault_zitadel_admin_password` |
 | GitLab | https://gitlab.devzone.internal | connexion Zitadel automatique ; secours local (`/users/sign_in?auto_sign_in=false`) : `vault_gitlab_root_user` | `vault_gitlab_root_password` |
-| Harbor | https://harbor.devzone.internal | bouton « Login via OIDC » ; ou local : `vault_harbor_admin_user` | `vault_harbor_admin_password` |
+| Harbor | https://harbor.devzone.internal (depuis le portail : entrée OIDC directe `/c/oidc/login`) | connexion Zitadel automatique ; secours local : `vault_harbor_admin_user` | connexion Zitadel ; secours local : `vault_harbor_admin_password` |
 | Nexus | https://nexus.devzone.internal | connexion Zitadel (rôle `nexus`) ; compte local : `vault_nexus_admin_user` | connexion Zitadel ; compte local : `vault_nexus_admin_password` |
 | Nexus, compte de la CI | (variables CI de GitLab) | `vault_nexus_ci_user` | `vault_nexus_ci_password` |
-| Argo CD | https://argocd.devzone.internal | bouton « Zitadel » (rôle `argocd-admin` ou `argocd-lecture`) | connexion Zitadel ; compte `admin` local désactivé (secours : `argocd admin` avec le kubeconfig) |
+| Argo CD | https://argocd.devzone.internal (depuis le portail : entrée OIDC directe `/auth/login`, retour sur `/applications`) | connexion Zitadel automatique (rôle `argocd-admin` ou `argocd-lecture`) | connexion Zitadel ; compte `admin` local désactivé (secours : `argocd admin` avec le kubeconfig) |
 | Traefik (tableau de bord) | https://traefik.devzone.internal/dashboard/ | connexion Zitadel | connexion Zitadel |
 
 **Connexion à Zitadel** : l'identifiant est le **nom complet**, avec le domaine de l'organisation
@@ -487,6 +487,12 @@ non trouvé »).
 **Connexion unique** : une seule connexion Zitadel ouvre une session (cookie sur tout `.devzone.internal`)
 valable pour tous les services auxquels le compte a droit (rôles du projet Zitadel `devzone`, variable
 `identity_project`). Détail par service et ajout d'un service : section « Connexion unique (Zitadel) ».
+
+**Liens du portail** : les tuiles Argo CD et Harbor pointent vers leur entrée OIDC directe
+(`/auth/login?return_url=…` pour Argo CD, `/c/oidc/login` pour Harbor, annotations
+`gethomepage.dev/href`). Un clic ouvre le service déjà connecté, sans écran de connexion intermédiaire
+ni nouvelle saisie d'identifiants. Les liens GitLab, Nexus et Traefik restent inchangés : leur connexion
+est déjà automatique.
 
 
 ## TLS local (HTTPS partout)
