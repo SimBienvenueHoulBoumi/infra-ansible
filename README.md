@@ -465,8 +465,8 @@ Les commandes se lancent depuis ce dossier (`infraAsCode/ansible`). La clé du c
 rien à saisir.
 
 ```bash
-ansible-vault view inventory/group_vars/devmac/vault.yml                     # tout le coffre
-ansible-vault view inventory/group_vars/devmac/vault.yml | grep zitadel_admin # une seule entrée
+ansible-vault view inventory/group_vars/devzone/vault.yml                     # tout le coffre
+ansible-vault view inventory/group_vars/devzone/vault.yml | grep zitadel_admin # une seule entrée
 ```
 
 | Service | Adresse | Identifiant | Mot de passe |
