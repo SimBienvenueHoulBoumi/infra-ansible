@@ -287,6 +287,8 @@ sso_roles:
   - { key: nexus, displayName: Nexus }
   - { key: argocd-lecture, displayName: Argo CD en lecture }
   - { key: argocd-admin, displayName: Argo CD en administration }
+  # Supervision de la plateforme (devzone-sentinel) : réservé à l'administrateur de la plateforme
+  - { key: superadmin, displayName: Superadmin de la plateforme }
 # Clients OIDC de la plateforme : pour chacun, le rôle sso crée l'application dans le projet Zitadel identity_project
 # (rôles du projet dans le claim « groups ») et range clientId/clientSecret dans le secret indiqué.
 # Ajouter un service qui parle OIDC = une entrée ici + sa configuration côté service (voir README).
@@ -307,7 +309,7 @@ sso_oidc_clients:
 # Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
 sso_admin_username: "{{ identity_admin_user }}@{{ identity_first_org }}.{{ identity_host }}"
 # Rôles attribués au compte admin de la plateforme
-sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]
+sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin, superadmin]
 # Sauvegardes quotidiennes (03:00, ou au réveil du Mac) hors de la VM, et restauration automatique
 # après une reconstruction (base vide + sauvegarde présente). Rétention : backups_keep sauvegardes par élément.
 backups_dir: "{{ ansible_facts['env']['HOME'] }}/DevzoneBackups"
