@@ -4,7 +4,8 @@
 #    version et commit, construites seulement si l'étiquette est absente.
 # 2. Jeton des sondes généré une seule fois, rangé dans un secret (jamais régénéré : pas de valeur qui change).
 # 3. Droits en moindre privilège : lecture du cluster pour tous, réparations limitées à sentinel_repair_namespaces.
-# 4. Déploiements (API et interface), exposés par Traefik ; /healthz seul reste sans SSO pour la sonde de vie.
+# 4. Déploiements (API et interface), exposés par Traefik sur portal_host (la console est le portail) ; /healthz
+#    (sonde de vie) et /api/events (sondes, jeton propre) restent sans SSO, le reste est derrière le SSO.
 
 - name: Créer le namespace de la sentinelle (restreint)
   kubernetes.core.k8s:
@@ -367,12 +368,13 @@
           gethomepage.dev/name: Console devzone
           gethomepage.dev/group: Plateforme
           gethomepage.dev/description: Surveillance de la plateforme
-          gethomepage.dev/href: "https://{{ sentinel_host }}"
+          gethomepage.dev/href: "https://{{ portal_host }}"
           gethomepage.dev/pod-selector: app.kubernetes.io/name=sentinel-web
       spec:
         ingressClassName: traefik
         rules:
-          - host: "{{ sentinel_host }}"
+          # La console est le portail : elle répond sur le domaine racine (portal_host)
+          - host: "{{ portal_host }}"
             http:
               paths:
                 - path: /api
@@ -395,12 +397,40 @@
       spec:
         ingressClassName: traefik
         rules:
-          - host: "{{ sentinel_host }}"
+          - host: "{{ portal_host }}"
             http:
               paths:
                 - path: /healthz
                   pathType: Prefix
                   backend:
                     service: { name: sentinel, port: { name: http } }
+    # Événements des sondes : appel machine avec le jeton (Authorization: Bearer), pas de session. Sans SSO, sinon
+    # l'appel serait redirigé vers Zitadel ; la sentinelle vérifie elle-même le jeton. Chemin plus long que /api : prioritaire.
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: sentinel-events
+        namespace: "{{ sentinel_namespace }}"
+        annotations:
+          gethomepage.dev/enabled: "false"
+          traefik.ingress.kubernetes.io/router.middlewares: "{{ sentinel_namespace }}-strip-identity@kubernetescrd"
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ portal_host }}"
+            http:
+              paths:
+                - path: /api/events
+                  pathType: Prefix
+                  backend:
+                    service: { name: sentinel, port: { name: http } }
   loop_control:
     label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Les sondes envoient leurs événements à la sentinelle avec ce jeton. Le rôle probes tourne avant ce rôle, mais le
+# secret n'existe qu'ici : ses tâches « events » (lecture du secret, fichier de jeton 0600, configuration) sont donc
+# jouées en fin de rôle sentinel, une fois le secret en place.
+- name: Brancher les sondes sur les événements de la sentinelle (jeton et configuration)
+  ansible.builtin.include_role:
+    name: probes
+    tasks_from: events

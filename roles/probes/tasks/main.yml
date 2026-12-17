@@ -46,11 +46,21 @@
   changed_when: true
   when: not probes_before.stat.exists or probes_before.stat.checksum != probes_after.stat.checksum
 
+# La section « events » n'est écrite que si le jeton existe déjà : le secret de la sentinelle n'existe qu'après le
+# rôle sentinel (voir tasks/events.yml). Ainsi, pas de configuration pointant vers un fichier absent, et pas de
+# changement inutile à chaque passage une fois le jeton en place.
+- name: Vérifier si le fichier de jeton des sondes existe déjà
+  ansible.builtin.stat:
+    path: "{{ probes_events_token_file }}"
+  register: probes_events_token_stat
+
 - name: Générer la configuration des sondes
   ansible.builtin.template:
     src: probes.yaml.j2
     dest: "{{ probes_config }}"
     mode: "0600"
+  vars:
+    probes_events_ready: "{{ probes_events_token_stat.stat.exists }}"
   register: probes_config_file
 
 - name: Vérifier que chaque sonde lancée par les LaunchAgents est configurée

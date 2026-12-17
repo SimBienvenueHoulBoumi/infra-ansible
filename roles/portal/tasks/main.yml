@@ -1,8 +1,14 @@
 ---
-# Portail Homepage (https://<devzone_domain>) : liste automatiquement les applications exposées.
-# 1. Règle Kyverno : tout nouvel Ingress / IngressRoute reçoit gethomepage.dev/enabled et un groupe
-#    égal à son namespace, sauf s'il porte déjà l'annotation (choix explicite respecté).
-# 2. Homepage lit les Ingress et IngressRoute du cluster (droits en lecture seule).
+# Retrait de Homepage : le portail de la plateforme est désormais la console (rôle sentinel, sur portal_host).
+# Ce rôle ne déploie plus rien. Il supprime ce qui reste de l'ancien portail, dans cet ordre :
+# 1. la règle Kyverno qui annotait automatiquement les routes (d'abord, pour qu'aucune route ne soit annotée pour rien) ;
+# 2. la release Helm Homepage ;
+# 3. son namespace, attendu jusqu'à disparition complète.
+# Idempotent : relancer le rôle sur un cluster sans Homepage ne change rien. Les annotations gethomepage.dev/* des
+# autres services restent : la sentinelle lit les liens du portail à partir de ces annotations.
+
+# Gardée : la console (devzone-sentinel) construit les liens du portail à partir de ces annotations ; tout nouveau
+# service exposé apparaît ainsi automatiquement, comme avec Homepage.
 - name: Annoter automatiquement les routes pour le portail (Kyverno)
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
@@ -24,8 +30,8 @@
               operations: [CREATE, UPDATE]
               resources: [ingressroutes]
         matchConditions:
-          - name: hors-portail
-            expression: "object.metadata.namespace != '{{ portal_namespace }}'"
+          - name: hors-console
+            expression: "object.metadata.namespace != '{{ sentinel_namespace }}'"
           - name: pas-deja-annote
             expression: "!has(object.metadata.annotations) || !('gethomepage.dev/enabled' in object.metadata.annotations)"
         mutations:
@@ -35,48 +41,23 @@
                 Object{metadata: Object.metadata{annotations: {"gethomepage.dev/enabled": "true",
                 "gethomepage.dev/group": string(object.metadata.namespace)}}}
 
-- name: Ajouter le dépôt Helm Homepage
-  kubernetes.core.helm_repository:
-    name: "{{ portal_chart_repo_name }}"
-    repo_url: "{{ portal_chart_repo_url }}"
-
-- name: Installer Homepage (chart épinglé)
+- name: Désinstaller la release Homepage (si elle existe)
   kubernetes.core.helm:
     name: homepage
-    chart_ref: "{{ portal_chart_repo_name }}/homepage"
-    chart_version: "{{ portal_chart_version }}"
     release_namespace: "{{ portal_namespace }}"
-    create_namespace: true
     context: "{{ minikube_profile }}"
+    state: absent
     wait: true
     wait_timeout: 5m
-    values:
-      enableRbac: true
-      serviceAccount:
-        create: true
-        name: homepage
-      env:
-        - name: HOMEPAGE_ALLOWED_HOSTS
-          value: "{{ portal_host }}"
-      config:
-        bookmarks: []
-        services: []
-        widgets: []
-        settings:
-          title: devzone
-        kubernetes:
-          mode: cluster
-          ingress: true
-          traefik: true
-      ingress:
-        main:
-          enabled: true
-          ingressClassName: traefik
-          annotations:
-            # Connexion Zitadel obligatoire et rôle « portail » exigé (rôle sso)
-            traefik.ingress.kubernetes.io/router.middlewares: "{{ sso_namespace }}-sso-portail@kubernetescrd"
-          hosts:
-            - host: "{{ portal_host }}"
-              paths:
-                - path: /
-                  pathType: Prefix
+
+- name: Supprimer le namespace de Homepage (si présent)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    state: absent
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ portal_namespace }}"
+    wait: true
+    wait_timeout: 300
