@@ -249,6 +249,7 @@ la session est valide. Les droits sont les **rôles du projet Zitadel** `identit
 | Argo CD | OIDC (`sso_oidc_clients`), droits par rôle (`argocd-admin`, `argocd-lecture`) | un clic « Zitadel » (Argo CD n'a pas de redirection automatique) ; compte `admin` local désactivé |
 | Nexus | middleware SSO + en-tête d'identité (realm Rut Auth) + comptes synchronisés (sonde `nexususers`) | accès direct |
 | Harbor | OIDC | un clic « Login via OIDC » (pas de redirection automatique) |
+| Supervision (devzone-sentinel) | middleware SSO + en-tête des groupes ; droits vérifiés par l'API (rôle `superadmin`, réservé à l'administrateur de la plateforme) | accès direct |
 
 **Ajouter un service** (choisir le premier cas qui s'applique) :
 
