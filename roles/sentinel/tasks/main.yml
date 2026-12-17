@@ -138,6 +138,10 @@
         - apiGroups: [metrics.k8s.io]
           resources: [nodes, pods]
           verbs: [get, list]
+        # Applications Argo CD (ApplicationSets) affichées par la console, en lecture seule
+        - apiGroups: [argoproj.io]
+          resources: [applicationsets]
+          verbs: [get, list]
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRoleBinding
       metadata:
@@ -284,6 +288,17 @@
   loop_control:
     label: "{{ item.kind }}/{{ item.metadata.name }}"
 
+# Autorité locale (devzone-ca) : l'image distroless de la sentinelle ne la connaît pas ; elle est montée dans le pod
+# et ajoutée aux racines de confiance par SSL_CERT_DIR (appels à Harbor, GitLab, Argo CD).
+- name: Créer la ConfigMap de l'autorité locale dans le namespace de la sentinelle
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: { name: devzone-ca, namespace: "{{ sentinel_namespace }}" }
+      data: { devzone-ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}" }
+
 - name: Déployer la sentinelle et son interface (volume, services, déploiements) et attendre qu'ils soient prêts
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
@@ -355,6 +370,9 @@
                   - name: POD_NAMESPACE
                     valueFrom:
                       fieldRef: { fieldPath: metadata.namespace }
+                  # Racines système (/etc/ssl/certs) plus l'autorité locale montée ci-dessous (ajoutée, pas remplacée)
+                  - name: SSL_CERT_DIR
+                    value: /etc/ssl/certs:/etc/devzone-ca
                   # Valeurs de l'environnement : toujours des chaînes (un booléen ou un nombre seraient refusés)
                   - name: DRY_RUN
                     value: "{{ sentinel_dry_run | string | lower }}"
@@ -382,9 +400,12 @@
                   failureThreshold: 5
                 volumeMounts:
                   - { name: metrics, mountPath: "{{ sentinel_metrics_dir }}" }
+                  - { name: devzone-ca, mountPath: /etc/devzone-ca, readOnly: true }
             volumes:
               - name: metrics
                 persistentVolumeClaim: { claimName: sentinel-metrics }
+              - name: devzone-ca
+                configMap: { name: devzone-ca }
     - apiVersion: v1
       kind: Service
       metadata:

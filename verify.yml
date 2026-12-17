@@ -313,3 +313,35 @@
         that: verify_sentinel_rbac.stdout | trim == "yes"
         fail_msg: "Le compte sentinel ne peut pas lister les IngressRoute traefik.io (relancer le rôle sentinel)."
         quiet: true
+
+    # Autorité locale de la console : la ConfigMap devzone-ca doit exister dans le namespace de la sentinelle
+    - name: Lire la ConfigMap devzone-ca de la sentinelle (autorité locale)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ sentinel_namespace }}"
+        name: devzone-ca
+      register: verify_sentinel_ca
+
+    - name: Vérifier que la ConfigMap devzone-ca existe dans le namespace de la sentinelle
+      ansible.builtin.assert:
+        that: verify_sentinel_ca.resources | length == 1
+        fail_msg: "ConfigMap devzone-ca absente du namespace {{ sentinel_namespace }} (relancer le rôle sentinel)."
+        quiet: true
+
+    # La console liste les ApplicationSets Argo CD : le compte sentinel doit pouvoir les lire
+    - name: Vérifier que le compte sentinel peut lister les ApplicationSets Argo CD
+      ansible.builtin.command:
+        cmd: >-
+          {{ kubectl_bin }} --context {{ minikube_profile }} auth can-i list applicationsets.argoproj.io
+          --as=system:serviceaccount:{{ sentinel_namespace }}:sentinel
+      register: verify_sentinel_appsets
+      changed_when: false
+      failed_when: false
+
+    - name: Échouer si le compte sentinel ne peut pas lister les ApplicationSets Argo CD
+      ansible.builtin.assert:
+        that: verify_sentinel_appsets.stdout | trim == "yes"
+        fail_msg: "Le compte sentinel ne peut pas lister les ApplicationSets argoproj.io (relancer le rôle sentinel)."
+        quiet: true
