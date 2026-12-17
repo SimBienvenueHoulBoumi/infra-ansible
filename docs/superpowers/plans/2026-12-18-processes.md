@@ -20,7 +20,8 @@
 - Préfixes gérés : `dev.devzone.` et `devzone-ports-workspace-`. Variable d'espace de travail : `DEVZONE_PORTS_WORKSPACE_DIR`.
 - `processes_expected` (fixe) : `healthcheck_label`, `backups_label`, `portforward_label`, `access_tunnel_label` (système).
 - Textes, commentaires et messages de commit en français ; commentaires « pourquoi ».
-- Aucun push ni tag sans accord explicite de l'utilisateur ; commits locaux sur `develop`.
+- Aucun push ni tag sans accord explicite de l'utilisateur ; commits locaux sur la branche `feat/processus` (déjà créée dans les deux dépôts ; commit direct sur `develop` refusé par le hook).
+- Messages de commit : `type(portée): sujet` (feat, fix, docs, test, refactor), première ligne ≤ 72 caractères, sans signature d'agent (retirée par le hook). Les messages donnés dans les tâches sont indicatifs.
 
 ## Review Focus
 
