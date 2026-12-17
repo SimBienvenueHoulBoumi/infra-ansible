@@ -374,10 +374,19 @@ backups_databases:
     secrets: [iam-admin-pat]
   - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
   - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
+  # GitLab : sauvegardé, pas restauré automatiquement. Sa base n'est lisible qu'avec le gitlab-secrets.json d'origine
+  # (dossier gitlab-config), qu'une restauration sans écrasement ne remplacerait pas : restauration manuelle.
+  - { ns: "{{ gitlab_namespace }}", cluster: gitlab-db, db: gitlabhq_production, owner: "{{ gitlab_db_user }}", name: gitlab-db }
 # Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
 backups_volumes:
   - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
   - { ns: "{{ nexus_namespace }}", selector: app.kubernetes.io/name=nexus, container: nexus, path: /nexus-data/blobs, name: nexus-blobs }
+  - ns: "{{ gitlab_namespace }}"
+    selector: app.kubernetes.io/name=gitlab
+    container: gitlab
+    path: /var/opt/gitlab/git-data
+    name: gitlab-repos
+  - { ns: "{{ gitlab_namespace }}", selector: app.kubernetes.io/name=gitlab, container: gitlab, path: /etc/gitlab, name: gitlab-config }
 
 # Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
 devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"

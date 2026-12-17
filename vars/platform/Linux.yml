@@ -16,6 +16,8 @@ linux_tools_versions:
 # (appartenir au groupe docker équivaut à être root sur la machine : compromis accepté pour un poste de dev).
 minikube_driver: docker
 minikube_start_extra: []
+# Pas de disque de VM à cloner avec le pilote docker : la sonde cluster démarre sans clone.
+minikube_vm_disk: ""
 # Services en arrière-plan : systemd (unités --user ; unité système pour le relais des ports 80/443)
 service_manager: systemd
 autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/.local/state/devzone"
