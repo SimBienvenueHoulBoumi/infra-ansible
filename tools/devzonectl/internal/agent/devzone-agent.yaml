@@ -3,8 +3,6 @@
 # Copie de devzone-agent/deploy/devzone-agent.yaml (dépôt devzone-agent) embarquée par go:embed. L'image et
 # PLATFORM_URL sont réécrits au rendu (Render) selon --version et --platform ; le reste est appliqué tel quel.
 #
-# Manifeste d'installation de l'agent devzone (phase 1).
-#
 # Prérequis : le Secret devzone-agent doit exister AVANT l'application de ce
 # fichier, avec le jeton d'enregistrement obtenu dans la console :
 #   kubectl -n devzone-agent create secret generic devzone-agent \
