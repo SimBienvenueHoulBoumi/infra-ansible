@@ -82,7 +82,7 @@
 - Modify: `ansible/roles/probes/templates/probes.yaml.j2` (section `cluster`)
 
 **Interfaces:**
-- Produces: `processes_lock_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/locks"` ; `processes_cluster_lock: "{{ processes_lock_dir }}/cluster.lock"` ; `processes_lock_cmd` (liste, sans le fichier ni la commande) : Darwin `["/usr/bin/lockf", "-t", "{{ minikube_start_timeout }}"]`, Linux `["flock", "-w", "{{ minikube_start_timeout }}"]`.
+- Produces: `processes_lock_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/locks"` ; `processes_cluster_lock: "{{ processes_lock_dir }}/cluster.lock"` ; `processes_lock_cmd` (liste, sans le fichier ni la commande) : Darwin `["/usr/bin/lockf", "-t", "{{ minikube_start_timeout }}"]`, Linux `["flock", "-o", "-w", "{{ minikube_start_timeout }}"]` (`-o` obligatoire : sans lui, les processus laissés en arrière-plan par minikube (ssh, tunnel) héritent du verrou et le gardent indéfiniment ; `lockf` macOS ne le transmet pas, vérifié le 18/12).
 
 - [ ] **Step 1:** ajouter les variables ; `lockFile: {{ processes_cluster_lock }}` dans la section `cluster` du template ; `probes_version: v0.5.2`.
 - [ ] **Step 2:** `ansible-lint vars inventory roles/probes` → 0 échec.
