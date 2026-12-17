@@ -13,11 +13,11 @@ probes_version: v0.5.1
 
 # Sentinelle (surveillance, API JSON de la plateforme) : dépôt source et version épinglée (déploiement : phase 2)
 sentinel_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel.git
-sentinel_version: v0.4.1
+sentinel_version: v0.5.0
 
 # Interface web de la sentinelle (portail, supervision) : dépôt source et version épinglée (déploiement : phase 2)
 sentinel_web_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel-web.git
-sentinel_web_version: v0.5.1
+sentinel_web_version: v0.6.0
 
 # Agent d'un cluster distant (phase 1) : dépôt source et version épinglée, utilisée par devzonectl agent install
 agent_repo: git@github.com:SimBienvenueHoulBoumi/devzone-agent.git
