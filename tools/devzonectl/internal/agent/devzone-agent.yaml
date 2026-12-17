@@ -3,6 +3,8 @@
 # Copie de devzone-agent/deploy/devzone-agent.yaml (dépôt devzone-agent) embarquée par go:embed. L'image et
 # PLATFORM_URL sont réécrits au rendu (Render) selon --version et --platform ; le reste est appliqué tel quel.
 #
+# Manifeste d'installation de l'agent devzone (phase 1).
+#
 # Prérequis : le Secret devzone-agent doit exister AVANT l'application de ce
 # fichier, avec le jeton d'enregistrement obtenu dans la console :
 #   kubectl -n devzone-agent create secret generic devzone-agent \
@@ -114,6 +116,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            # Autorité locale (ConfigMap devzone-ca, optionnelle). Absente, le
+            # fichier n'existe pas et les racines système suffisent.
+            - name: CA_FILE
+              value: /etc/devzone-ca/devzone-ca.crt
             # Présent seulement avant le premier enregistrement ; optionnel,
             # car l'agent efface cette clé du Secret une fois enregistré.
             - name: REGISTRATION_TOKEN
@@ -133,3 +139,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: devzone-ca
+              mountPath: /etc/devzone-ca
+              readOnly: true
+      volumes:
+        # ConfigMap créée par « devzonectl agent install » ; optionnelle, car un
+        # cluster dont la plateforme a un certificat public n'en a pas besoin.
+        - name: devzone-ca
+          configMap:
+            name: devzone-ca
+            optional: true
