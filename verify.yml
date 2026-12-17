@@ -157,3 +157,47 @@
         ca_path: "{{ certs_ca_file }}"
       changed_when: false
       no_log: true
+
+    # Liens du portail : les entrées OIDC directes d'Argo CD et Harbor envoient le navigateur
+    # vers Zitadel sans afficher la page de connexion du service. Sans suivre les redirections,
+    # la redirection (302 ou 303) doit pointer sur identity_host.
+    - name: Vérifier l'entrée OIDC directe d'Argo CD (redirection vers Zitadel)
+      ansible.builtin.uri:
+        url: "https://{{ argocd_host }}/auth/login"
+        method: GET
+        follow_redirects: none
+        # Argo CD répond 303 (See Other) ; 302 accepté aussi pour ne pas dépendre de la version.
+        status_code: [302, 303]
+        ca_path: "{{ certs_ca_file }}"
+      register: verify_argocd_login
+      changed_when: false
+
+    - name: Vérifier que l'entrée OIDC d'Argo CD mène à Zitadel
+      ansible.builtin.assert:
+        that:
+          - verify_argocd_login.location is defined
+          - verify_argocd_login.location is match("https://{{ identity_host }}/")
+        fail_msg: >-
+          Entrée OIDC d'Argo CD : redirection attendue vers https://{{ identity_host }}/
+          (en-tête Location absent ou différent).
+        quiet: true
+
+    - name: Vérifier l'entrée OIDC directe de Harbor (redirection vers Zitadel)
+      ansible.builtin.uri:
+        url: "https://{{ harbor_host }}/c/oidc/login"
+        method: GET
+        follow_redirects: none
+        status_code: 302
+        ca_path: "{{ certs_ca_file }}"
+      register: verify_harbor_login
+      changed_when: false
+
+    - name: Vérifier que l'entrée OIDC de Harbor mène à Zitadel
+      ansible.builtin.assert:
+        that:
+          - verify_harbor_login.location is defined
+          - verify_harbor_login.location is match("https://{{ identity_host }}/")
+        fail_msg: >-
+          Entrée OIDC de Harbor : redirection 302 attendue vers https://{{ identity_host }}/
+          (en-tête Location absent ou différent).
+        quiet: true

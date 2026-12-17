@@ -102,7 +102,7 @@
             gethomepage.dev/group: Plateforme
             gethomepage.dev/icon: harbor.png
             gethomepage.dev/description: Registre d'images et de charts
-            gethomepage.dev/href: "https://{{ harbor_host }}"
+            gethomepage.dev/href: "https://{{ harbor_host }}/c/oidc/login"
             gethomepage.dev/pod-selector: app=harbor,component=core
       existingSecretAdminPassword: harbor-admin
       existingSecretAdminPasswordKey: HARBOR_ADMIN_PASSWORD
