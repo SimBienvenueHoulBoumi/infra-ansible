@@ -364,12 +364,8 @@
           # En-tête d'identité effacé, puis connexion Zitadel et rôle « portail » exigés (rôle sso)
           traefik.ingress.kubernetes.io/router.middlewares: >-
             {{ sentinel_namespace }}-strip-identity@kubernetescrd,{{ sso_namespace }}-sso-portail@kubernetescrd
-          gethomepage.dev/enabled: "true"
-          gethomepage.dev/name: Console devzone
-          gethomepage.dev/group: Plateforme
-          gethomepage.dev/description: Surveillance de la plateforme
-          gethomepage.dev/href: "https://{{ portal_host }}"
-          gethomepage.dev/pod-selector: app.kubernetes.io/name=sentinel-web
+          # La console ne se liste pas elle-même dans la page Services
+          gethomepage.dev/enabled: "false"
       spec:
         ingressClassName: traefik
         rules:

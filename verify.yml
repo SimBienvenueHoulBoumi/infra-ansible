@@ -113,6 +113,23 @@
       loop_control:
         label: "{{ item.item }}"
 
+    - name: Lire l'Ingress de la console (sentinel)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: networking.k8s.io/v1
+        kind: Ingress
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel
+      register: verify_sentinel_ingress
+
+    - name: Vérifier que la console n'est pas listée dans les services du portail
+      ansible.builtin.assert:
+        that:
+          - verify_sentinel_ingress.resources | length == 1
+          - verify_sentinel_ingress.resources[0].metadata.annotations['gethomepage.dev/enabled'] == "false"
+        fail_msg: "L'Ingress sentinel ne doit pas être exposé dans la page Services (gethomepage.dev/enabled doit valoir \"false\")."
+        quiet: true
+
     # Homepage a été retiré au profit de la console : son namespace ne doit plus exister
     - name: Lire le namespace de Homepage (retiré)
       kubernetes.core.k8s_info:
