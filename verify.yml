@@ -2,6 +2,7 @@
 # Vérifications de la plateforme, en code et rejouables (sans droits root) :
 #   - sauvegardes relues dans le cluster (pg_restore --list, tar -t) ;
 #   - routes : code attendu sans session (302 SSO, 200 public, 401 authentification de l'outil) ;
+#   - console : Homepage retiré, et un événement de test envoyé avec le jeton des sondes est accepté (201) ;
 #   - SSO de bout en bout : une connexion admin ouvre tout ; un compte sans rôle reçoit 403 partout ;
 #   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer ;
 #   - pipeline : un vrai pipeline GitLab (runner, CA, Nexus) lit une dépendance et publie un artefact ;
@@ -111,3 +112,48 @@
       loop: "{{ verify_sentinel.results }}"
       loop_control:
         label: "{{ item.item }}"
+
+    # Homepage a été retiré au profit de la console : son namespace ne doit plus exister
+    - name: Lire le namespace de Homepage (retiré)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: Namespace
+        name: "{{ portal_namespace }}"
+      register: verify_homepage
+
+    - name: Vérifier que Homepage est absent du cluster
+      ansible.builtin.assert:
+        that: verify_homepage.resources | length == 0
+        fail_msg: "Homepage est encore présent (namespace {{ portal_namespace }}) : relancer le rôle portal."
+        quiet: true
+
+    # Chaîne complète des événements : le jeton du secret, envoyé à l'adresse que les sondes utilisent, doit être
+    # accepté (201). Le jeton et la réponse ne s'affichent jamais (no_log), la CA locale vérifie le certificat.
+    - name: Lire le jeton des sondes dans le secret de la sentinelle (vérification)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: Secret
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel-events-token
+      register: verify_events_secret
+      no_log: true
+
+    - name: Envoyer un événement de test à la console avec le jeton des sondes (201 attendu)
+      ansible.builtin.uri:
+        url: "https://{{ portal_host }}/api/events"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ (verify_events_secret.resources | first).data.token | b64decode }}"
+        body_format: json
+        body:
+          probe: verify
+          kind: info
+          severity: info
+          subject: verify.yml
+          message: "Vérification de la réception des événements des sondes"
+        status_code: 201
+        ca_path: "{{ certs_ca_file }}"
+      changed_when: false
+      no_log: true

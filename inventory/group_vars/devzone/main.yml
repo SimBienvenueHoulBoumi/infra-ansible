@@ -124,7 +124,6 @@ traefik_hosts:
   - "{{ nexus_host }}"
   - "{{ sso_host }}"
   - "{{ gitlab_host }}"
-  - "{{ sentinel_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -149,12 +148,10 @@ policies_chart_repo_url: https://kyverno.github.io/kyverno/
 policies_chart_version: "3.10.0"
 policies_namespace: kyverno
 
-# Portail Homepage : liste automatiquement les applications exposées (Ingress, IngressRoute)
-portal_chart_repo_name: devzone-homepage
-portal_chart_repo_url: https://jameswynn.github.io/helm-charts
-portal_chart_version: "2.1.0"
-portal_namespace: homepage
+# Portail = console de la plateforme (rôle sentinel) : répond sur le domaine racine, derrière le SSO.
+# Homepage a été retiré ; portal_namespace n'existe plus que pour supprimer ses restes (rôle portal).
 portal_host: "{{ devzone_domain }}"
+portal_namespace: homepage
 
 # Identité (Zitadel) : organisations natives ; base PostgreSQL gérée par CloudNativePG.
 # Secrets générés sur le Mac dans ~/.devzone (0600), jamais dans Git.
@@ -201,8 +198,8 @@ identity_backup_name: "zitadel-db-{{ devzone_domain | replace('.', '-') }}"
 
 # Sentinelle : console de surveillance de la plateforme (namespace devzone-sentinel) : API JSON (sentinel) et interface
 # web (sentinel-web). Dépôts et versions épinglés dans versions.yml (sentinel_version, sentinel_web_version).
+# La console est le portail : elle répond sur portal_host (pas de sous-domaine dédié).
 sentinel_namespace: devzone-sentinel
-sentinel_host: "console.{{ devzone_domain }}"
 sentinel_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel"
 sentinel_web_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel-web"
 sentinel_image_name: devzone-sentinel
@@ -234,7 +231,6 @@ sentinel_repair_namespaces:
   - "{{ harbor_namespace }}"
   - "{{ nexus_namespace }}"
   - "{{ argocd_namespace }}"
-  - "{{ portal_namespace }}"
 # En-têtes d'identité effacés à l'entrée de la console (strip-identity), puis posés seulement par le SSO
 sentinel_identity_headers:
   X-Auth-Request-User: ""
@@ -309,8 +305,9 @@ healthcheck_label: dev.devzone.healthcheck
 healthcheck_interval_seconds: 300
 # Adresses surveillées (code HTTP attendu inférieur à 400, certificat vérifié avec la CA locale)
 healthcheck_urls:
-  # Portail et dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
-  - "https://{{ portal_host }}/"
+  # Portail (console) : /healthz est public (200), sans SSO ; le reste du portail est derrière le SSO
+  - "https://{{ portal_host }}/healthz"
+  # Dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
   - "https://{{ sso_host }}/ping"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ argocd_host }}/"
@@ -391,14 +388,12 @@ verify_routes:
   - { url: "https://{{ harbor_host }}/api/v2.0/ping", code: 200 }
   - { url: "https://{{ argocd_host }}/", code: 200 }
   - { url: "https://{{ identity_host }}/ui/console", code: 200 }
-  # Console : /healthz public (sonde de vie), le reste derrière le SSO
-  - { url: "https://{{ sentinel_host }}/healthz", code: 200 }
-  - { url: "https://{{ sentinel_host }}/", code: 302 }
+  # Portail (console) : /healthz public (sonde de vie), le reste derrière le SSO
+  - { url: "https://{{ portal_host }}/healthz", code: 200 }
 verify_sso_protected:
   - "https://{{ portal_host }}/"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ nexus_host }}/"
-  - "https://{{ sentinel_host }}/"
 # Vrai pipeline GitLab (devzonectl verify pipeline) : exécuté par le runner de la plateforme, il lit une dépendance
 # via Nexus avec le compte CI et la CA locale, puis publie un artefact propre au pipeline, relu ensuite dans Nexus.
 verify_pipeline_project: devzone-verify
@@ -515,6 +510,9 @@ probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
+# Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
+# écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git
+probes_events_token_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/sentinel-events-token"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
 probes_periodic: [cluster, reaper, http, load, nexususers]

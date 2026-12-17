@@ -51,4 +51,12 @@ probes:
     nexusAdminUser: {namespace: {{ nexus_namespace }}, name: nexus-admin, key: username}
     nexusAdminPassword: {namespace: {{ nexus_namespace }}, name: nexus-admin, key: password}
     roleMapping: {{ nexus_sso_role_mapping | to_json }}
+{% if probes_events_ready %}
+# Événements vers la sentinelle (section racine, optionnelle) : le jeton est lu dans un fichier 0600 écrit depuis le
+# secret du cluster ; la CA locale vérifie le certificat du portail.
+events:
+  url: https://{{ portal_host }}/api/events
+  tokenFile: {{ probes_events_token_file }}
+  caFile: {{ certs_ca_file }}
+{% endif %}
 
