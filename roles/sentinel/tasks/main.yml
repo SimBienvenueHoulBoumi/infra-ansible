@@ -130,6 +130,10 @@
         - apiGroups: [networking.k8s.io]
           resources: [ingresses]
           verbs: [get, list, watch]
+        # Routes Traefik (IngressRoute) des composants, affichées par la console
+        - apiGroups: [traefik.io]
+          resources: [ingressroutes]
+          verbs: [get, list, watch]
         # Consommation (kubectl top) : seuls les nœuds et les pods, en lecture
         - apiGroups: [metrics.k8s.io]
           resources: [nodes, pods]

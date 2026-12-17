@@ -229,3 +229,19 @@
           Entrée OIDC de Harbor : redirection 302 attendue vers https://{{ identity_host }}/
           (en-tête Location absent ou différent).
         quiet: true
+
+    # La console liste les routes Traefik (IngressRoute) : le compte sentinel doit pouvoir les lire
+    - name: Vérifier que le compte sentinel peut lire les IngressRoute Traefik
+      ansible.builtin.command:
+        cmd: >-
+          {{ kubectl_bin }} --context {{ minikube_profile }} auth can-i list ingressroutes.traefik.io
+          --as=system:serviceaccount:{{ sentinel_namespace }}:sentinel
+      register: verify_sentinel_rbac
+      changed_when: false
+      failed_when: false
+
+    - name: Échouer si le compte sentinel ne peut pas lire les IngressRoute
+      ansible.builtin.assert:
+        that: verify_sentinel_rbac.stdout | trim == "yes"
+        fail_msg: "Le compte sentinel ne peut pas lister les IngressRoute traefik.io (relancer le rôle sentinel)."
+        quiet: true

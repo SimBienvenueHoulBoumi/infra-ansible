@@ -17,4 +17,4 @@ sentinel_version: v0.2.1
 
 # Interface web de la sentinelle (portail, supervision) : dépôt source et version épinglée (déploiement : phase 2)
 sentinel_web_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel-web.git
-sentinel_web_version: v0.2.0
+sentinel_web_version: v0.3.0
