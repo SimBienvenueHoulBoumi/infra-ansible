@@ -124,6 +124,7 @@ traefik_hosts:
   - "{{ nexus_host }}"
   - "{{ sso_host }}"
   - "{{ gitlab_host }}"
+  - "{{ sentinel_host }}"
 
 # TLS local : cert-manager + CA locale, certificat wildcard servi par Traefik
 certs_chart_repo_name: devzone-jetstack
@@ -197,6 +198,50 @@ identity_project: devzone
 # changement de domaine, aucune sauvegarde de l'ancien n'est restaurée (Zitadel repart à neuf, tout ce qu'il contient
 # est recréé par Ansible), et les sauvegardes de l'ancien domaine restent intactes.
 identity_backup_name: "zitadel-db-{{ devzone_domain | replace('.', '-') }}"
+
+# Sentinelle : console de surveillance de la plateforme (namespace devzone-sentinel) : API JSON (sentinel) et interface
+# web (sentinel-web). Dépôts et versions épinglés dans versions.yml (sentinel_version, sentinel_web_version).
+sentinel_namespace: devzone-sentinel
+sentinel_host: "console.{{ devzone_domain }}"
+sentinel_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel"
+sentinel_web_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel-web"
+sentinel_image_name: devzone-sentinel
+sentinel_web_image_name: devzone-sentinel-web
+# Construction de l'image de la sentinelle (pas de Dockerfile) : ko épinglé, plateforme du nœud, archive temporaire
+sentinel_ko_version: v0.19.2
+sentinel_arch: "{{ gitlab_runner_node_arch }}"
+sentinel_ko_tarball: "{{ sentinel_src_dir }}.tar"
+# Mesures de la surveillance : volume persistant, pour garder les tendances après un redémarrage
+sentinel_metrics_storage: 1Gi
+sentinel_metrics_dir: /data/metrics
+sentinel_cpu_request: 100m
+sentinel_memory_request: 128Mi
+sentinel_memory_limit: 256Mi
+sentinel_web_cpu_request: 100m
+sentinel_web_memory_request: 256Mi
+sentinel_web_memory_limit: 512Mi
+# Réparation prudente : tant que c'est vrai, la sentinelle décrit les actions sans les exécuter. Passer à false
+# seulement après avoir relu ses décisions.
+sentinel_dry_run: true
+# Saturation : alerte quand un nœud dépasse ce pourcentage pendant sentinel_saturation_samples mesures de suite
+sentinel_saturation_percent: 90
+sentinel_saturation_samples: 3
+# Namespaces où la sentinelle peut supprimer un pod ou redémarrer un déploiement (Role, jamais ClusterRole).
+# Uniquement des namespaces créés avant la sentinelle (gitlab, dernier rôle joué, n'en fait pas partie).
+sentinel_repair_namespaces:
+  - "{{ traefik_namespace }}"
+  - "{{ identity_namespace }}"
+  - "{{ harbor_namespace }}"
+  - "{{ nexus_namespace }}"
+  - "{{ argocd_namespace }}"
+  - "{{ portal_namespace }}"
+# En-têtes d'identité effacés à l'entrée de la console (strip-identity), puis posés seulement par le SSO
+sentinel_identity_headers:
+  X-Auth-Request-User: ""
+  X-Auth-Request-Email: ""
+  X-Auth-Request-Groups: ""
+# En-tête des groupes lu par la sentinelle et par son interface (GROUPS_HEADER)
+sentinel_groups_header: X-Auth-Request-Groups
 
 # Nexus Repository Community Edition : bibliothèques Maven, npm, PyPI (Harbor gère les images et charts).
 # Limites de la CE : pas de SSO natif, plafonds d'usage (composants et requêtes par jour).
@@ -344,10 +389,14 @@ verify_routes:
   - { url: "https://{{ harbor_host }}/api/v2.0/ping", code: 200 }
   - { url: "https://{{ argocd_host }}/", code: 200 }
   - { url: "https://{{ identity_host }}/ui/console", code: 200 }
+  # Console : /healthz public (sonde de vie), le reste derrière le SSO
+  - { url: "https://{{ sentinel_host }}/healthz", code: 200 }
+  - { url: "https://{{ sentinel_host }}/", code: 302 }
 verify_sso_protected:
   - "https://{{ portal_host }}/"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ nexus_host }}/"
+  - "https://{{ sentinel_host }}/"
 # Vrai pipeline GitLab (devzonectl verify pipeline) : exécuté par le runner de la plateforme, il lit une dépendance
 # via Nexus avec le compte CI et la CA locale, puis publie un artefact propre au pipeline, relu ensuite dans Nexus.
 verify_pipeline_project: devzone-verify

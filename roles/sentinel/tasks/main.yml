@@ -1,0 +1,406 @@
+---
+# Sentinelle : console de surveillance de la plateforme (namespace devzone-sentinel), derrière le SSO.
+# 1. Code des deux dépôts à la version épinglée (versions.yml), images construites dans minikube, étiquetées par
+#    version et commit, construites seulement si l'étiquette est absente.
+# 2. Jeton des sondes généré une seule fois, rangé dans un secret (jamais régénéré : pas de valeur qui change).
+# 3. Droits en moindre privilège : lecture du cluster pour tous, réparations limitées à sentinel_repair_namespaces.
+# 4. Déploiements (API et interface), exposés par Traefik ; /healthz seul reste sans SSO pour la sonde de vie.
+
+- name: Créer le namespace de la sentinelle (restreint)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ sentinel_namespace }}"
+        labels:
+          pod-security.kubernetes.io/enforce: restricted
+
+- name: Récupérer le code de la sentinelle (version épinglée)
+  ansible.builtin.git:
+    repo: "{{ sentinel_repo }}"
+    dest: "{{ sentinel_src_dir }}"
+    version: "{{ sentinel_version }}"
+    accept_newhostkey: true
+    depth: 1
+    single_branch: true
+  register: sentinel_git
+
+- name: Récupérer le code de l'interface de la sentinelle (version épinglée)
+  ansible.builtin.git:
+    repo: "{{ sentinel_web_repo }}"
+    dest: "{{ sentinel_web_src_dir }}"
+    version: "{{ sentinel_web_version }}"
+    accept_newhostkey: true
+    depth: 1
+    single_branch: true
+  register: sentinel_web_git
+
+- name: Calculer les images à déployer (étiquette = version et commit)
+  ansible.builtin.set_fact:
+    sentinel_image: "{{ sentinel_image_name }}:{{ sentinel_version }}-{{ sentinel_git.after[:12] }}"
+    sentinel_web_image: "{{ sentinel_web_image_name }}:{{ sentinel_web_version }}-{{ sentinel_web_git.after[:12] }}"
+
+- name: Lister les images présentes dans minikube
+  ansible.builtin.command: "{{ minikube_bin }} image ls -p {{ minikube_profile }}"
+  register: sentinel_images
+  changed_when: false
+  check_mode: false
+
+# sentinel n'a pas de Dockerfile : son image se construit avec ko (.ko.yaml du dépôt, base distroless), en archive
+# pour la plateforme du nœud, puis chargée dans minikube. Les images restent dans minikube (IfNotPresent), comme
+# celle de l'opérateur ; leur poussée vers Harbor fait l'objet d'un ticket à part.
+- name: Construire l'image de la sentinelle avec ko (seulement si ce commit n'est pas déjà construit)
+  ansible.builtin.command:
+    cmd: >-
+      {{ go_bin }} run github.com/google/ko@{{ sentinel_ko_version }} build ./cmd/sentinel --bare
+      --tags {{ sentinel_version }}-{{ sentinel_git.after[:12] }} --platform linux/{{ sentinel_arch }}
+      --push=false --tarball {{ sentinel_ko_tarball }}
+    chdir: "{{ sentinel_src_dir }}"
+  environment:
+    KO_DOCKER_REPO: "{{ sentinel_image_name }}"
+  when: sentinel_images.stdout is not search(sentinel_image)
+  changed_when: true
+
+- name: Charger l'image de la sentinelle dans minikube
+  ansible.builtin.command: "{{ minikube_bin }} image load -p {{ minikube_profile }} {{ sentinel_ko_tarball }}"
+  when: sentinel_images.stdout is not search(sentinel_image)
+  changed_when: true
+
+- name: Construire l'image de l'interface dans minikube avec son Dockerfile (seulement si absente)
+  ansible.builtin.command: >-
+    {{ minikube_bin }} image build -p {{ minikube_profile }} -t {{ sentinel_web_image }} {{ sentinel_web_src_dir }}
+  when: sentinel_images.stdout is not search(sentinel_web_image)
+  changed_when: true
+
+- name: Vérifier si le jeton des sondes existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-events-token
+  register: sentinel_token_existing
+  no_log: true
+
+- name: Générer le jeton des sondes seulement s'il n'existe pas (32 octets aléatoires)
+  ansible.builtin.set_fact:
+    sentinel_events_token: "{{ lookup('ansible.builtin.password', '/dev/null', length=43, chars=['ascii_letters', 'digits']) }}"
+  when: sentinel_token_existing.resources | length == 0
+  no_log: true
+
+- name: Ranger le jeton des sondes dans un secret Kubernetes
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: sentinel-events-token
+        namespace: "{{ sentinel_namespace }}"
+      stringData:
+        token: "{{ sentinel_events_token }}"
+  when: sentinel_token_existing.resources | length == 0
+  no_log: true
+
+- name: Créer le compte de service et les droits de lecture de la sentinelle
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: v1
+      kind: ServiceAccount
+      metadata:
+        name: sentinel
+        namespace: "{{ sentinel_namespace }}"
+    # Lecture seule de l'état du cluster, pour tous les namespaces
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata:
+        name: sentinel-lecture
+      rules:
+        - apiGroups: [""]
+          resources: [pods, nodes, namespaces]
+          verbs: [get, list, watch]
+        - apiGroups: [apps]
+          resources: [deployments, statefulsets, replicasets]
+          verbs: [get, list, watch]
+        - apiGroups: [networking.k8s.io]
+          resources: [ingresses]
+          verbs: [get, list, watch]
+        # Consommation (kubectl top) : seuls les nœuds et les pods, en lecture
+        - apiGroups: [metrics.k8s.io]
+          resources: [nodes, pods]
+          verbs: [get, list]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata:
+        name: sentinel-lecture
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: ClusterRole
+        name: sentinel-lecture
+      subjects:
+        - kind: ServiceAccount
+          name: sentinel
+          namespace: "{{ sentinel_namespace }}"
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Réparations : seulement dans les namespaces listés, jamais au niveau du cluster (un Role par namespace).
+# Supprimer un pod, redémarrer un déploiement ou un StatefulSet (patch du modèle), rien d'autre.
+- name: Donner à la sentinelle les réparations dans ses namespaces (Role par namespace)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: sentinel-reparation
+        namespace: "{{ item }}"
+      rules:
+        - apiGroups: [""]
+          resources: [pods]
+          verbs: [delete]
+        - apiGroups: [apps]
+          resources: [deployments, statefulsets]
+          verbs: [patch]
+  loop: "{{ sentinel_repair_namespaces }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Lier ces réparations au compte de service de la sentinelle (RoleBinding par namespace)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: sentinel-reparation
+        namespace: "{{ item }}"
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: sentinel-reparation
+      subjects:
+        - kind: ServiceAccount
+          name: sentinel
+          namespace: "{{ sentinel_namespace }}"
+  loop: "{{ sentinel_repair_namespaces }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Déployer la sentinelle et son interface (volume, services, déploiements) et attendre qu'ils soient prêts
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+    wait: "{{ item.kind == 'Deployment' }}"
+    wait_timeout: 300
+  loop:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: sentinel-metrics
+        namespace: "{{ sentinel_namespace }}"
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: "{{ cluster_storage_class }}"
+        resources:
+          requests: { storage: "{{ sentinel_metrics_storage }}" }
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: sentinel
+        namespace: "{{ sentinel_namespace }}"
+        labels: { app.kubernetes.io/name: sentinel }
+      spec:
+        selector: { app.kubernetes.io/name: sentinel }
+        ports:
+          - { name: http, port: 8080, targetPort: http }
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: sentinel
+        namespace: "{{ sentinel_namespace }}"
+        labels: { app.kubernetes.io/name: sentinel }
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: { app.kubernetes.io/name: sentinel }
+        template:
+          metadata:
+            labels: { app.kubernetes.io/name: sentinel }
+          spec:
+            serviceAccountName: sentinel
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65532
+              runAsGroup: 65532
+              fsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            containers:
+              - name: sentinel
+                image: "{{ sentinel_image }}"
+                # Image construite dans minikube : jamais téléchargée depuis un registre
+                imagePullPolicy: IfNotPresent
+                ports:
+                  - { name: http, containerPort: 8080 }
+                env:
+                  - name: GROUPS_HEADER
+                    value: "{{ sentinel_groups_header }}"
+                  - name: METRICS_DIR
+                    value: "{{ sentinel_metrics_dir }}"
+                  # Valeurs de l'environnement : toujours des chaînes (un booléen ou un nombre seraient refusés)
+                  - name: DRY_RUN
+                    value: "{{ sentinel_dry_run | string | lower }}"
+                  - name: SATURATION_PERCENT
+                    value: "{{ sentinel_saturation_percent | string }}"
+                  - name: SATURATION_SAMPLES
+                    value: "{{ sentinel_saturation_samples | string }}"
+                  # Jeton des sondes lu dans le secret : il n'apparaît ni dans la définition ni dans les journaux
+                  - name: EVENTS_TOKEN
+                    valueFrom:
+                      secretKeyRef: { name: sentinel-events-token, key: token }
+                resources:
+                  requests: { cpu: "{{ sentinel_cpu_request }}", memory: "{{ sentinel_memory_request }}" }
+                  limits: { memory: "{{ sentinel_memory_limit }}" }
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities: { drop: [ALL] }
+                readinessProbe:
+                  httpGet: { path: /healthz, port: http }
+                  periodSeconds: 10
+                livenessProbe:
+                  httpGet: { path: /healthz, port: http }
+                  periodSeconds: 30
+                  failureThreshold: 5
+                volumeMounts:
+                  - { name: metrics, mountPath: "{{ sentinel_metrics_dir }}" }
+            volumes:
+              - name: metrics
+                persistentVolumeClaim: { claimName: sentinel-metrics }
+    - apiVersion: v1
+      kind: Service
+      metadata:
+        name: sentinel-web
+        namespace: "{{ sentinel_namespace }}"
+        labels: { app.kubernetes.io/name: sentinel-web }
+      spec:
+        selector: { app.kubernetes.io/name: sentinel-web }
+        ports:
+          - { name: http, port: 3000, targetPort: http }
+    - apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: sentinel-web
+        namespace: "{{ sentinel_namespace }}"
+        labels: { app.kubernetes.io/name: sentinel-web }
+      spec:
+        replicas: 1
+        selector:
+          matchLabels: { app.kubernetes.io/name: sentinel-web }
+        template:
+          metadata:
+            labels: { app.kubernetes.io/name: sentinel-web }
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              # uid de l'utilisateur « node » des images Node.js officielles
+              runAsUser: 65532
+              runAsGroup: 65532
+              seccompProfile: { type: RuntimeDefault }
+            containers:
+              - name: sentinel-web
+                image: "{{ sentinel_web_image }}"
+                imagePullPolicy: IfNotPresent
+                ports:
+                  - { name: http, containerPort: 3000 }
+                env:
+                  # Appels à l'API de la sentinelle, par le service interne (jamais par l'Ingress)
+                  - name: SENTINEL_API_URL
+                    value: "http://sentinel.{{ sentinel_namespace }}.svc.cluster.local:8080"
+                  - name: GROUPS_HEADER
+                    value: "{{ sentinel_groups_header }}"
+                  - name: NEXT_TELEMETRY_DISABLED
+                    value: "1"
+                resources:
+                  requests: { cpu: "{{ sentinel_web_cpu_request }}", memory: "{{ sentinel_web_memory_request }}" }
+                  limits: { memory: "{{ sentinel_web_memory_limit }}" }
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  capabilities: { drop: [ALL] }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Efface les en-têtes d'identité venus du client : seul le middleware SSO peut les poser. Posé en premier sur
+# toutes les routes de la console.
+- name: Créer le middleware qui efface l'identité venue du client
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata:
+        name: strip-identity
+        namespace: "{{ sentinel_namespace }}"
+      spec:
+        headers:
+          customRequestHeaders: "{{ sentinel_identity_headers }}"
+
+- name: Exposer la console par Traefik (interface et API derrière le SSO, /healthz sans SSO)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: sentinel
+        namespace: "{{ sentinel_namespace }}"
+        annotations:
+          # En-tête d'identité effacé, puis connexion Zitadel et rôle « portail » exigés (rôle sso)
+          traefik.ingress.kubernetes.io/router.middlewares: >-
+            {{ sentinel_namespace }}-strip-identity@kubernetescrd,{{ sso_namespace }}-sso-portail@kubernetescrd
+          gethomepage.dev/enabled: "true"
+          gethomepage.dev/name: Console devzone
+          gethomepage.dev/group: Plateforme
+          gethomepage.dev/description: Surveillance de la plateforme
+          gethomepage.dev/href: "https://{{ sentinel_host }}"
+          gethomepage.dev/pod-selector: app.kubernetes.io/name=sentinel-web
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ sentinel_host }}"
+            http:
+              paths:
+                - path: /api
+                  pathType: Prefix
+                  backend:
+                    service: { name: sentinel, port: { name: http } }
+                - path: /
+                  pathType: Prefix
+                  backend:
+                    service: { name: sentinel-web, port: { name: http } }
+    # Sonde de vie : sans SSO (la sonde ne se connecte pas). Chemin plus long que « / » : prioritaire.
+    - apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: sentinel-healthz
+        namespace: "{{ sentinel_namespace }}"
+        annotations:
+          gethomepage.dev/enabled: "false"
+          traefik.ingress.kubernetes.io/router.middlewares: "{{ sentinel_namespace }}-strip-identity@kubernetescrd"
+      spec:
+        ingressClassName: traefik
+        rules:
+          - host: "{{ sentinel_host }}"
+            http:
+              paths:
+                - path: /healthz
+                  pathType: Prefix
+                  backend:
+                    service: { name: sentinel, port: { name: http } }
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"

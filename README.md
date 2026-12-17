@@ -303,6 +303,17 @@ Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'u
 - Limites de l'édition Community : pas de connexion par Zitadel (SAML/OIDC réservés à la Pro), pas de haute
   disponibilité, plafonds d'usage, télémétrie d'usage envoyée à Sonatype. Images et charts passent par Harbor.
 
+## Console devzone (sentinelle)
+
+- Adresse : `https://console.devzone.internal` (derrière le SSO, rôle `portail` exigé). Namespace `devzone-sentinel`.
+- Deux composants : `sentinel` (API JSON, `/api`, et sonde `/healthz` publique) et `sentinel-web` (interface, `/`).
+- Versions épinglées dans `versions.yml` (`sentinel_version`, `sentinel_web_version`) : les images sont construites
+  dans minikube, étiquetées `<version>-<commit>`, et reconstruites seulement si l'étiquette manque.
+- Réparation prudente : `sentinel_dry_run: true` (inventaire) ; la sentinelle décrit ses actions sans les exécuter.
+  Ses droits d'écriture (supprimer un pod, redémarrer un déploiement) sont limités aux namespaces de
+  `sentinel_repair_namespaces`.
+- Le jeton des sondes (`EVENTS_TOKEN`) est généré une seule fois dans le secret `sentinel-events-token`.
+
 ## Autonomie après la mise en place
 
 Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`), compilé par le rôle `devzonectl` :
