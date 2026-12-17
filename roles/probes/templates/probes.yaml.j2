@@ -4,6 +4,8 @@ probes:
   cluster:
     minikube: {{ minikube_bin }}
     profile: {{ minikube_profile }}
+    # Verrou partagé avec Ansible : une seule action cluster à la fois (flock non bloquant côté sonde).
+    lockFile: {{ processes_cluster_lock }}
     stateDir: {{ autonomy_log_dir }}/health
     disk: "{{ minikube_vm_disk }}"
     keepSnapshots: 2

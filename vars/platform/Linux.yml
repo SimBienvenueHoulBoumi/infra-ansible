@@ -18,6 +18,10 @@ minikube_driver: docker
 minikube_start_extra: []
 # Pas de disque de VM à cloner avec le pilote docker : la sonde cluster démarre sans clone.
 minikube_vm_disk: ""
+# Enveloppe de verrouillage d'une action cluster (flock, sans attente côté sonde ; attente côté Ansible = minikube_start_timeout).
+# -o indispensable : sans lui, les processus laissés en arrière-plan par minikube (ssh, tunnel) héritent du descripteur
+# du verrou et le gardent indéfiniment ; lockf (macOS) ne le transmet pas (vérifié le 18/12).
+processes_lock_cmd: ["flock", "-o", "-w", "{{ minikube_start_timeout }}"]
 # Services en arrière-plan : systemd (unités --user ; unité système pour le relais des ports 80/443)
 service_manager: systemd
 autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/.local/state/devzone"

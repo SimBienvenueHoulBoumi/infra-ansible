@@ -12,6 +12,9 @@ minikube_start_extra: ["--network=builtin"]
 # Disque de la VM, cloné (APFS, cp -c) par la sonde cluster avant chaque minikube start : un start peut
 # réinitialiser le cluster même sur une VM arrêtée (cas du 17/12).
 minikube_vm_disk: "{{ ansible_facts['env']['HOME'] }}/.minikube/machines/{{ minikube_profile }}/disk.qcow2"
+# Enveloppe de verrouillage d'une action cluster (flock, sans attente côté sonde ; attente côté Ansible = minikube_start_timeout).
+# Liste sans le fichier ni la commande : assemblée avec le chemin du verrou puis la commande à exécuter.
+processes_lock_cmd: ["/usr/bin/lockf", "-t", "{{ minikube_start_timeout }}"]
 # Services en arrière-plan : launchd (LaunchAgents de l'utilisateur, LaunchDaemon pour le relais root)
 service_manager: launchd
 autonomy_log_dir: "{{ ansible_facts['env']['HOME'] }}/Library/Logs/devzone"

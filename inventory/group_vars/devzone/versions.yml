@@ -9,7 +9,7 @@ operator_version: v0.2.0
 
 # Sondes de la plateforme : dépôt source et version épinglée
 probes_repo: git@github.com:SimBienvenueHoulBoumi/devzone-probes.git
-probes_version: v0.5.1
+probes_version: v0.5.2
 
 # Sentinelle (surveillance, API JSON de la plateforme) : dépôt source et version épinglée (déploiement : phase 2)
 sentinel_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel.git
