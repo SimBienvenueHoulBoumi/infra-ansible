@@ -18,3 +18,8 @@ sentinel_version: v0.4.1
 # Interface web de la sentinelle (portail, supervision) : dépôt source et version épinglée (déploiement : phase 2)
 sentinel_web_repo: git@github.com:SimBienvenueHoulBoumi/devzone-sentinel-web.git
 sentinel_web_version: v0.5.1
+
+# Agent d'un cluster distant (phase 1) : dépôt source et version épinglée, utilisée par devzonectl agent install
+agent_repo: git@github.com:SimBienvenueHoulBoumi/devzone-agent.git
+# première release à publier (tag v0.1.0 sur devzone-agent) ; tant qu'il n'existe pas, l'installation échoue
+agent_version: v0.1.0

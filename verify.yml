@@ -161,6 +161,7 @@
       loop:
         - { verb: update, resource: "configmap/sentinel-settings", expected: "yes" }
         - { verb: patch, resource: "configmap/sentinel-settings", expected: "yes" }
+        - { verb: update, resource: "configmap/sentinel-clusters", expected: "yes" }
         - { verb: update, resource: "secret/sentinel-secrets", expected: "yes" }
         - { verb: patch, resource: "secret/sentinel-secrets", expected: "yes" }
         - { verb: update, resource: "configmap/kube-root-ca.crt", expected: "no" }
@@ -328,6 +329,37 @@
       ansible.builtin.assert:
         that: verify_sentinel_ca.resources | length == 1
         fail_msg: "ConfigMap devzone-ca absente du namespace {{ sentinel_namespace }} (relancer le rôle sentinel)."
+        quiet: true
+
+    # Point d'entrée des agents : sans session, un jeton inconnu reçoit 401 (et non 302, qui prouverait que le SSO
+    # s'applique). Le jeton factice ne s'affiche jamais (no_log).
+    - name: Vérifier que /api/agents/register est sans SSO (401 pour un jeton inconnu, pas 302)
+      ansible.builtin.uri:
+        url: "https://{{ portal_host }}/api/agents/register"
+        method: POST
+        headers:
+          Content-Type: application/json
+        body: '{"token": "jeton-factice-verify", "kubeVersion": "", "nodes": [], "agentVersion": ""}'
+        follow_redirects: none
+        status_code: 401
+        ca_path: "{{ certs_ca_file }}"
+      changed_when: false
+      no_log: true
+
+    # Registre des clusters (agents) : créé par le rôle sentinel, ConfigMap sentinel-clusters
+    - name: Lire le registre des clusters de la sentinelle (ConfigMap)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel-clusters
+      register: verify_sentinel_clusters
+
+    - name: Vérifier que la ConfigMap sentinel-clusters existe
+      ansible.builtin.assert:
+        that: verify_sentinel_clusters.resources | length == 1
+        fail_msg: "ConfigMap sentinel-clusters absente du namespace {{ sentinel_namespace }} (relancer le rôle sentinel)."
         quiet: true
 
     # La console liste les ApplicationSets Argo CD : le compte sentinel doit pouvoir les lire
