@@ -42,7 +42,9 @@ type Route struct {
 type Config struct {
 	KubeContext string `json:"kubeContext"`
 	CAFile      string `json:"caFile"`
-	Backup      struct {
+	// AgentVersion : version épinglée de l'agent (versions.yml), prise par défaut par « agent install ».
+	AgentVersion string `json:"agentVersion"`
+	Backup       struct {
 		Dir       string     `json:"dir"`
 		Keep      int        `json:"keep"`
 		Databases []Database `json:"databases"`

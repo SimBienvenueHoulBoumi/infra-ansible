@@ -134,6 +134,52 @@ func (c *Client) SecretData(ctx context.Context, namespace, name string) (map[st
 	return s.Data, nil
 }
 
+// UpsertSecretKey écrit une clé du secret et crée le secret s'il est absent. Les autres clés sont conservées : l'agent
+// y range son identité. La valeur n'apparaît dans aucune erreur.
+func (c *Client) UpsertSecretKey(ctx context.Context, namespace, name, key string, value []byte) error {
+	api := c.cs.CoreV1().Secrets(namespace)
+	s, err := api.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = api.Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Type:       corev1.SecretTypeOpaque,
+			Data:       map[string][]byte{key: value},
+		}, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if s.Data == nil {
+		s.Data = map[string][]byte{}
+	}
+	s.Data[key] = value
+	_, err = api.Update(ctx, s, metav1.UpdateOptions{})
+	return err
+}
+
+// UpsertConfigMapKey écrit une clé de la ConfigMap et la crée si elle est absente ; les autres clés sont conservées.
+func (c *Client) UpsertConfigMapKey(ctx context.Context, namespace, name, key, value string) error {
+	api := c.cs.CoreV1().ConfigMaps(namespace)
+	cm, err := api.Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = api.Create(ctx, &corev1.ConfigMap{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+			Data:       map[string]string{key: value},
+		}, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	if cm.Data == nil {
+		cm.Data = map[string]string{}
+	}
+	cm.Data[key] = value
+	_, err = api.Update(ctx, cm, metav1.UpdateOptions{})
+	return err
+}
+
 // EnsureSecret crée le secret s'il n'existe pas ; un secret existant n'est jamais modifié.
 func (c *Client) EnsureSecret(ctx context.Context, namespace, name string, data map[string][]byte) (bool, error) {
 	_, err := c.cs.CoreV1().Secrets(namespace).Get(ctx, name, metav1.GetOptions{})

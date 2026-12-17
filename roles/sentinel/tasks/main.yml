@@ -130,9 +130,17 @@
         - apiGroups: [networking.k8s.io]
           resources: [ingresses]
           verbs: [get, list, watch]
+        # Routes Traefik (IngressRoute) des composants, affichées par la console
+        - apiGroups: [traefik.io]
+          resources: [ingressroutes]
+          verbs: [get, list, watch]
         # Consommation (kubectl top) : seuls les nœuds et les pods, en lecture
         - apiGroups: [metrics.k8s.io]
           resources: [nodes, pods]
+          verbs: [get, list]
+        # Applications Argo CD (ApplicationSets) affichées par la console, en lecture seule
+        - apiGroups: [argoproj.io]
+          resources: [applicationsets]
           verbs: [get, list]
     - apiVersion: rbac.authorization.k8s.io/v1
       kind: ClusterRoleBinding
@@ -191,6 +199,126 @@
   loop: "{{ sentinel_repair_namespaces }}"
   loop_control:
     label: "{{ item }}"
+
+# Configuration modifiable depuis la console : créées seulement si absentes, pour ne jamais écraser un réglage
+# déjà fait depuis la console. Valeurs initiales tirées de l'inventaire.
+- name: Vérifier si la configuration de la sentinelle existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-settings
+  register: sentinel_settings_existing
+
+- name: Créer la configuration de la sentinelle seulement si elle n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sentinel-settings
+        namespace: "{{ sentinel_namespace }}"
+      data:
+        gitops.url: "https://{{ gitlab_host }}"
+        gitops.project: "{{ sentinel_settings_gitops_project }}"
+        gitops.branch: "{{ sentinel_settings_gitops_branch }}"
+        registry.url: "https://{{ harbor_host }}"
+        registry.project: "{{ sentinel_settings_registry_project }}"
+        repair.mode: "{{ 'dry-run' if sentinel_dry_run else 'active' }}"
+  when: sentinel_settings_existing.resources | length == 0
+
+- name: Vérifier si le secret de la sentinelle existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-secrets
+  register: sentinel_secrets_existing
+  no_log: true
+
+# Secret vide : aucun jeton GitLab n'est connu au départ (clé gitlab-token absente, ajoutée plus tard).
+- name: Créer le secret de la sentinelle vide seulement s'il n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: sentinel-secrets
+        namespace: "{{ sentinel_namespace }}"
+  when: sentinel_secrets_existing.resources | length == 0
+  no_log: true
+
+# Registre des clusters (agents) : créé seulement s'il est absent, pour ne jamais effacer les clusters déjà connectés.
+# Vide au départ : le point d'entrée des agents y inscrit chaque cluster enregistré.
+- name: Vérifier si le registre des clusters existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-clusters
+  register: sentinel_clusters_existing
+
+- name: Créer le registre des clusters seulement s'il n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sentinel-clusters
+        namespace: "{{ sentinel_namespace }}"
+  when: sentinel_clusters_existing.resources | length == 0
+
+# Accès de la sentinelle à sa seule configuration : get, watch, update et patch sur les objets nommés, rien
+# d'autre (ni create, ni delete). Kubernetes ne restreint pas watch par nom : le client filtre par metadata.name.
+- name: Donner à la sentinelle l'accès à sa seule configuration (Role et RoleBinding)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: sentinel-configuration
+        namespace: "{{ sentinel_namespace }}"
+      rules:
+        - apiGroups: [""]
+          resources: [configmaps]
+          resourceNames: [sentinel-settings, sentinel-clusters]
+          verbs: [get, list, watch, update, patch]
+        - apiGroups: [""]
+          resources: [secrets]
+          resourceNames: [sentinel-secrets]
+          verbs: [get, list, watch, update, patch]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: sentinel-configuration
+        namespace: "{{ sentinel_namespace }}"
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: sentinel-configuration
+      subjects:
+        - kind: ServiceAccount
+          name: sentinel
+          namespace: "{{ sentinel_namespace }}"
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Autorité locale (devzone-ca) : l'image distroless de la sentinelle ne la connaît pas ; elle est montée dans le pod
+# et ajoutée aux racines de confiance par SSL_CERT_DIR (appels à Harbor, GitLab, Argo CD).
+- name: Créer la ConfigMap de l'autorité locale dans le namespace de la sentinelle
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: { name: devzone-ca, namespace: "{{ sentinel_namespace }}" }
+      data: { devzone-ca.crt: "{{ lookup('ansible.builtin.file', certs_ca_file) }}" }
 
 - name: Déployer la sentinelle et son interface (volume, services, déploiements) et attendre qu'ils soient prêts
   kubernetes.core.k8s:
@@ -252,6 +380,26 @@
                     value: "{{ sentinel_groups_header }}"
                   - name: METRICS_DIR
                     value: "{{ sentinel_metrics_dir }}"
+                  # Configuration modifiable depuis la console (ConfigMap et Secret), dans le namespace du pod
+                  - name: SETTINGS_CONFIGMAP
+                    value: sentinel-settings
+                  - name: SETTINGS_SECRET
+                    value: sentinel-secrets
+                  # Registre des clusters (agents), dans le namespace du pod, et URL publique de la plateforme que
+                  # les agents appellent (phase 1)
+                  - name: CLUSTERS_CONFIGMAP
+                    value: sentinel-clusters
+                  - name: PLATFORM_URL
+                    value: "https://{{ portal_host }}"
+                  # Hôtes autorisés pour gitops.url et registry.url (aucun appel sortant ailleurs)
+                  - name: SETTINGS_ALLOWED_HOSTS
+                    value: "{{ gitlab_host }},{{ harbor_host }}"
+                  - name: POD_NAMESPACE
+                    valueFrom:
+                      fieldRef: { fieldPath: metadata.namespace }
+                  # Racines système (/etc/ssl/certs) plus l'autorité locale montée ci-dessous (ajoutée, pas remplacée)
+                  - name: SSL_CERT_DIR
+                    value: /etc/ssl/certs:/etc/devzone-ca
                   # Valeurs de l'environnement : toujours des chaînes (un booléen ou un nombre seraient refusés)
                   - name: DRY_RUN
                     value: "{{ sentinel_dry_run | string | lower }}"
@@ -279,9 +427,12 @@
                   failureThreshold: 5
                 volumeMounts:
                   - { name: metrics, mountPath: "{{ sentinel_metrics_dir }}" }
+                  - { name: devzone-ca, mountPath: /etc/devzone-ca, readOnly: true }
             volumes:
               - name: metrics
                 persistentVolumeClaim: { claimName: sentinel-metrics }
+              - name: devzone-ca
+                configMap: { name: devzone-ca }
     - apiVersion: v1
       kind: Service
       metadata:
@@ -364,12 +515,8 @@
           # En-tête d'identité effacé, puis connexion Zitadel et rôle « portail » exigés (rôle sso)
           traefik.ingress.kubernetes.io/router.middlewares: >-
             {{ sentinel_namespace }}-strip-identity@kubernetescrd,{{ sso_namespace }}-sso-portail@kubernetescrd
-          gethomepage.dev/enabled: "true"
-          gethomepage.dev/name: Console devzone
-          gethomepage.dev/group: Plateforme
-          gethomepage.dev/description: Surveillance de la plateforme
-          gethomepage.dev/href: "https://{{ portal_host }}"
-          gethomepage.dev/pod-selector: app.kubernetes.io/name=sentinel-web
+          # La console ne se liste pas elle-même dans la page Services
+          gethomepage.dev/enabled: "false"
       spec:
         ingressClassName: traefik
         rules:
@@ -404,28 +551,65 @@
                   pathType: Prefix
                   backend:
                     service: { name: sentinel, port: { name: http } }
-    # Événements des sondes : appel machine avec le jeton (Authorization: Bearer), pas de session. Sans SSO, sinon
-    # l'appel serait redirigé vers Zitadel ; la sentinelle vérifie elle-même le jeton. Chemin plus long que /api : prioritaire.
-    - apiVersion: networking.k8s.io/v1
-      kind: Ingress
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
+# Événements des sondes : appel machine avec le jeton (Authorization: Bearer), pas de session. Un IngressRoute
+# limité au POST (priorité au-dessus des routes de l'Ingress sentinel) laisse les GET du navigateur retomber sur
+# la route /api de l'Ingress sentinel, derrière le SSO : la console reçoit ses événements au lieu d'un 403.
+- name: Exposer les événements des sondes par un IngressRoute limité au POST (sans SSO)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: IngressRoute
       metadata:
         name: sentinel-events
         namespace: "{{ sentinel_namespace }}"
-        annotations:
-          gethomepage.dev/enabled: "false"
-          traefik.ingress.kubernetes.io/router.middlewares: "{{ sentinel_namespace }}-strip-identity@kubernetescrd"
       spec:
-        ingressClassName: traefik
-        rules:
-          - host: "{{ portal_host }}"
-            http:
-              paths:
-                - path: /api/events
-                  pathType: Prefix
-                  backend:
-                    service: { name: sentinel, port: { name: http } }
-  loop_control:
-    label: "{{ item.kind }}/{{ item.metadata.name }}"
+        entryPoints: [websecure]
+        routes:
+          - match: "Host(`{{ portal_host }}`) && Path(`/api/events`) && Method(`POST`)"
+            priority: 100
+            middlewares:
+              - name: strip-identity
+            services:
+              - name: sentinel
+                port: http
+        tls: {}
+
+# Point d'entrée des agents (phase 1) : enregistrement et connexion sortante, sans SSO (l'agent n'a pas de session).
+# Seul strip-identity s'applique. Priorité 200 : au-dessus de la route /api de l'Ingress sentinel (SSO) et des
+# événements des sondes (100).
+- name: Exposer le point d'entrée des agents par un IngressRoute (chemin /api/agents, sans SSO)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: IngressRoute
+      metadata:
+        name: sentinel-agents
+        namespace: "{{ sentinel_namespace }}"
+      spec:
+        entryPoints: [websecure]
+        routes:
+          - match: "Host(`{{ portal_host }}`) && PathPrefix(`/api/agents`)"
+            priority: 200
+            middlewares:
+              - name: strip-identity
+            services:
+              - name: sentinel
+                port: http
+        tls: {}
+
+- name: Supprimer l'ancien Ingress des événements (migration vers l'IngressRoute)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    api_version: networking.k8s.io/v1
+    kind: Ingress
+    name: sentinel-events
+    namespace: "{{ sentinel_namespace }}"
+    state: absent
 
 # Les sondes envoient leurs événements à la sentinelle avec ce jeton. Le rôle probes tourne avant ce rôle, mais le
 # secret n'existe qu'ici : ses tâches « events » (lecture du secret, fichier de jeton 0600, configuration) sont donc

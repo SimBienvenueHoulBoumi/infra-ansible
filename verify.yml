@@ -3,6 +3,7 @@
 #   - sauvegardes relues dans le cluster (pg_restore --list, tar -t) ;
 #   - routes : code attendu sans session (302 SSO, 200 public, 401 authentification de l'outil) ;
 #   - console : Homepage retiré, et un événement de test envoyé avec le jeton des sondes est accepté (201) ;
+#   - configuration de la console : ConfigMap et Secret présents, droits du compte sentinel (kubectl auth can-i) ;
 #   - SSO de bout en bout : une connexion admin ouvre tout ; un compte sans rôle reçoit 403 partout ;
 #   - Nexus : le compte CI lit, publie et tire des images, mais ne peut pas supprimer ;
 #   - pipeline : un vrai pipeline GitLab (runner, CA, Nexus) lit une dépendance et publie un artefact ;
@@ -113,6 +114,91 @@
       loop_control:
         label: "{{ item.item }}"
 
+    # Configuration de la console : la ConfigMap et le Secret existent (créés par le rôle sentinel).
+    - name: Lire la configuration de la sentinelle (ConfigMap)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel-settings
+      register: verify_settings_cm
+
+    - name: Lire le secret de la sentinelle (vérification de présence, contenu jamais affiché)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: Secret
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel-secrets
+      register: verify_settings_secret
+      no_log: true
+
+    - name: Vérifier que la configuration et le secret de la sentinelle existent
+      ansible.builtin.assert:
+        that:
+          - verify_settings_cm.resources | length == 1
+          - verify_settings_secret.resources | length == 1
+        fail_msg: "Configuration de la sentinelle absente (sentinel-settings ou sentinel-secrets dans {{ sentinel_namespace }})."
+        quiet: true
+      no_log: true
+
+    # Droits du compte de service sentinel sur sa configuration, relus avec kubectl auth can-i (usurpation).
+    # Positifs : mise à jour et patch des deux objets nommés. Négatifs : une autre ConfigMap, créer un Secret.
+    - name: Vérifier les droits de la sentinelle sur sa configuration (kubectl auth can-i)
+      ansible.builtin.command:
+        argv:
+          - "{{ kubectl_bin }}"
+          - --context
+          - "{{ minikube_profile }}"
+          - auth
+          - can-i
+          - "{{ item.verb }}"
+          - "{{ item.resource }}"
+          - -n
+          - "{{ sentinel_namespace }}"
+          - --as=system:serviceaccount:{{ sentinel_namespace }}:sentinel
+      loop:
+        - { verb: update, resource: "configmap/sentinel-settings", expected: "yes" }
+        - { verb: patch, resource: "configmap/sentinel-settings", expected: "yes" }
+        - { verb: update, resource: "configmap/sentinel-clusters", expected: "yes" }
+        - { verb: update, resource: "secret/sentinel-secrets", expected: "yes" }
+        - { verb: patch, resource: "secret/sentinel-secrets", expected: "yes" }
+        - { verb: update, resource: "configmap/kube-root-ca.crt", expected: "no" }
+        - { verb: create, resource: secrets, expected: "no" }
+      loop_control:
+        label: "{{ item.verb }} {{ item.resource }}"
+      register: verify_sentinel_rbac
+      changed_when: false
+      failed_when: false
+
+    - name: Échouer si un droit de la sentinelle n'est pas celui attendu
+      ansible.builtin.assert:
+        that:
+          - item.stdout | trim == item.item.expected
+        fail_msg: "Droit {{ item.item.verb }} {{ item.item.resource }} : attendu {{ item.item.expected }}, obtenu {{ item.stdout | trim }}."
+        quiet: true
+      loop: "{{ verify_sentinel_rbac.results }}"
+      loop_control:
+        label: "{{ item.item.verb }} {{ item.item.resource }}"
+
+    - name: Lire l'Ingress de la console (sentinel)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: networking.k8s.io/v1
+        kind: Ingress
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel
+      register: verify_sentinel_ingress
+
+    - name: Vérifier que la console n'est pas listée dans les services du portail
+      ansible.builtin.assert:
+        that:
+          - verify_sentinel_ingress.resources | length == 1
+          - verify_sentinel_ingress.resources[0].metadata.annotations['gethomepage.dev/enabled'] == "false"
+        fail_msg: "L'Ingress sentinel ne doit pas être exposé dans la page Services (gethomepage.dev/enabled doit valoir \"false\")."
+        quiet: true
+
     # Homepage a été retiré au profit de la console : son namespace ne doit plus exister
     - name: Lire le namespace de Homepage (retiré)
       kubernetes.core.k8s_info:
@@ -157,3 +243,137 @@
         ca_path: "{{ certs_ca_file }}"
       changed_when: false
       no_log: true
+
+    # La console lit les événements avec le navigateur : sans session, le GET doit être redirigé vers le SSO (302),
+    # pas refusé par l'ancienne route sans SSO des sondes (403). follow_redirects none : observer le 302 lui-même.
+    - name: Vérifier qu'un GET /api/events sans session est redirigé vers le SSO (302, plus 403)
+      ansible.builtin.uri:
+        url: "https://{{ portal_host }}/api/events"
+        method: GET
+        follow_redirects: none
+        status_code: 302
+        ca_path: "{{ certs_ca_file }}"
+      changed_when: false
+
+    # Liens du portail : les entrées OIDC directes d'Argo CD et Harbor envoient le navigateur
+    # vers Zitadel sans afficher la page de connexion du service. Sans suivre les redirections,
+    # la redirection (302 ou 303) doit pointer sur identity_host.
+    - name: Vérifier l'entrée OIDC directe d'Argo CD (redirection vers Zitadel)
+      ansible.builtin.uri:
+        url: "https://{{ argocd_host }}/auth/login"
+        method: GET
+        follow_redirects: none
+        # Argo CD répond 303 (See Other) ; 302 accepté aussi pour ne pas dépendre de la version.
+        status_code: [302, 303]
+        ca_path: "{{ certs_ca_file }}"
+      register: verify_argocd_login
+      changed_when: false
+
+    - name: Vérifier que l'entrée OIDC d'Argo CD mène à Zitadel
+      ansible.builtin.assert:
+        that:
+          - verify_argocd_login.location is defined
+          - verify_argocd_login.location is match("https://{{ identity_host }}/")
+        fail_msg: >-
+          Entrée OIDC d'Argo CD : redirection attendue vers https://{{ identity_host }}/
+          (en-tête Location absent ou différent).
+        quiet: true
+
+    - name: Vérifier l'entrée OIDC directe de Harbor (redirection vers Zitadel)
+      ansible.builtin.uri:
+        url: "https://{{ harbor_host }}/c/oidc/login"
+        method: GET
+        follow_redirects: none
+        status_code: 302
+        ca_path: "{{ certs_ca_file }}"
+      register: verify_harbor_login
+      changed_when: false
+
+    - name: Vérifier que l'entrée OIDC de Harbor mène à Zitadel
+      ansible.builtin.assert:
+        that:
+          - verify_harbor_login.location is defined
+          - verify_harbor_login.location is match("https://{{ identity_host }}/")
+        fail_msg: >-
+          Entrée OIDC de Harbor : redirection 302 attendue vers https://{{ identity_host }}/
+          (en-tête Location absent ou différent).
+        quiet: true
+
+    # La console liste les routes Traefik (IngressRoute) : le compte sentinel doit pouvoir les lire
+    - name: Vérifier que le compte sentinel peut lire les IngressRoute Traefik
+      ansible.builtin.command:
+        cmd: >-
+          {{ kubectl_bin }} --context {{ minikube_profile }} auth can-i list ingressroutes.traefik.io
+          --as=system:serviceaccount:{{ sentinel_namespace }}:sentinel
+      register: verify_sentinel_rbac
+      changed_when: false
+      failed_when: false
+
+    - name: Échouer si le compte sentinel ne peut pas lire les IngressRoute
+      ansible.builtin.assert:
+        that: verify_sentinel_rbac.stdout | trim == "yes"
+        fail_msg: "Le compte sentinel ne peut pas lister les IngressRoute traefik.io (relancer le rôle sentinel)."
+        quiet: true
+
+    # Autorité locale de la console : la ConfigMap devzone-ca doit exister dans le namespace de la sentinelle
+    - name: Lire la ConfigMap devzone-ca de la sentinelle (autorité locale)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ sentinel_namespace }}"
+        name: devzone-ca
+      register: verify_sentinel_ca
+
+    - name: Vérifier que la ConfigMap devzone-ca existe dans le namespace de la sentinelle
+      ansible.builtin.assert:
+        that: verify_sentinel_ca.resources | length == 1
+        fail_msg: "ConfigMap devzone-ca absente du namespace {{ sentinel_namespace }} (relancer le rôle sentinel)."
+        quiet: true
+
+    # Point d'entrée des agents : sans session, un jeton inconnu reçoit 401 (et non 302, qui prouverait que le SSO
+    # s'applique). Le jeton factice ne s'affiche jamais (no_log).
+    - name: Vérifier que /api/agents/register est sans SSO (401 pour un jeton inconnu, pas 302)
+      ansible.builtin.uri:
+        url: "https://{{ portal_host }}/api/agents/register"
+        method: POST
+        headers:
+          Content-Type: application/json
+        body: '{"token": "jeton-factice-verify", "kubeVersion": "", "nodes": [], "agentVersion": ""}'
+        follow_redirects: none
+        status_code: 401
+        ca_path: "{{ certs_ca_file }}"
+      changed_when: false
+      no_log: true
+
+    # Registre des clusters (agents) : créé par le rôle sentinel, ConfigMap sentinel-clusters
+    - name: Lire le registre des clusters de la sentinelle (ConfigMap)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: v1
+        kind: ConfigMap
+        namespace: "{{ sentinel_namespace }}"
+        name: sentinel-clusters
+      register: verify_sentinel_clusters
+
+    - name: Vérifier que la ConfigMap sentinel-clusters existe
+      ansible.builtin.assert:
+        that: verify_sentinel_clusters.resources | length == 1
+        fail_msg: "ConfigMap sentinel-clusters absente du namespace {{ sentinel_namespace }} (relancer le rôle sentinel)."
+        quiet: true
+
+    # La console liste les ApplicationSets Argo CD : le compte sentinel doit pouvoir les lire
+    - name: Vérifier que le compte sentinel peut lister les ApplicationSets Argo CD
+      ansible.builtin.command:
+        cmd: >-
+          {{ kubectl_bin }} --context {{ minikube_profile }} auth can-i list applicationsets.argoproj.io
+          --as=system:serviceaccount:{{ sentinel_namespace }}:sentinel
+      register: verify_sentinel_appsets
+      changed_when: false
+      failed_when: false
+
+    - name: Échouer si le compte sentinel ne peut pas lister les ApplicationSets Argo CD
+      ansible.builtin.assert:
+        that: verify_sentinel_appsets.stdout | trim == "yes"
+        fail_msg: "Le compte sentinel ne peut pas lister les ApplicationSets argoproj.io (relancer le rôle sentinel)."
+        quiet: true

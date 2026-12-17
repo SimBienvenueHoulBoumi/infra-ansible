@@ -5,6 +5,7 @@
 //	devzonectl -config … restore db <nom>           # seulement si la base est vide
 //	devzonectl -config … restore files <nom>        # seulement si le dossier est vide
 //	devzonectl -config … verify routes|sso|backups|nexus|pipeline|all
+//	devzonectl -config … agent install --platform <url> --token <jeton|-> [--context <ctx>] [--version <v>] [--ca-file <f>]
 //	devzonectl repowarden-bot                     # passage du bot repowarden (CronJob du cluster, sans -config)
 package main
 
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/agent"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/backup"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/config"
 	"github.com/SimBienvenueHoulBoumi/infra-ansible/tools/devzonectl/internal/ghapp"
@@ -74,6 +77,8 @@ func run(ctx context.Context, cfgPath string, args []string) error {
 			return errors.New("usage : verify routes|sso|backups|nexus|pipeline|all")
 		}
 		return runVerify(ctx, cfg, args[1])
+	case "agent":
+		return runAgent(ctx, cfg, args[1:], os.Stdin, os.Stdout)
 	default:
 		return fmt.Errorf("commande inconnue : %s", args[0])
 	}
@@ -254,6 +259,45 @@ func runVerify(ctx context.Context, cfg *config.Config, what string) error {
 		return fmt.Errorf("%d écart(s)", len(failures))
 	}
 	return nil
+}
+
+// runAgent traite « agent install ». Les valeurs par défaut viennent de la configuration générée par Ansible ; le
+// jeton n'est jamais imprimé (ni dans les erreurs, ni dans la sortie).
+func runAgent(ctx context.Context, cfg *config.Config, args []string, stdin io.Reader, out io.Writer) error {
+	if len(args) == 0 || args[0] != "install" {
+		return errors.New("usage : agent install --platform <url> --token <jeton|-> [--context <ctx>] [--version <v>] [--ca-file <f>]")
+	}
+	fs := flag.NewFlagSet("agent install", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	platform := fs.String("platform", "", "URL https de la plateforme (ex. https://devzone.internal)")
+	token := fs.String("token", "", "jeton d'enregistrement, ou - pour le lire sur l'entrée standard")
+	kubeCtx := fs.String("context", cfg.KubeContext, "contexte kubeconfig du cluster cible")
+	version := fs.String("version", cfg.AgentVersion, "version de l'agent (vX.Y.Z)")
+	caFile := fs.String("ca-file", cfg.CAFile, "autorité locale (certificat PEM)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errors.New("agent install : argument inattendu")
+	}
+	if err := agent.ValidatePlatform(*platform); err != nil {
+		return err
+	}
+	tok, err := agent.ReadToken(*token, stdin)
+	if err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(*caFile)
+	if err != nil {
+		return fmt.Errorf("autorité locale : %w", err)
+	}
+	k, err := kube.New(*kubeCtx)
+	if err != nil {
+		return err
+	}
+	return agent.Run(ctx, agent.Install{
+		KubeContext: *kubeCtx, Platform: *platform, Version: *version, Token: tok, CA: ca,
+	}, k, agent.KubectlApply, out)
 }
 
 func verifySSO(ctx context.Context, cfg *config.Config) ([]string, error) {
