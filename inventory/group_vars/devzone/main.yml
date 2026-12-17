@@ -220,6 +220,11 @@ sentinel_web_memory_limit: 512Mi
 # Réparation prudente : tant que c'est vrai, la sentinelle décrit les actions sans les exécuter. Passer à false
 # seulement après avoir relu ses décisions.
 sentinel_dry_run: true
+# Configuration initiale de la console (ConfigMap sentinel-settings, créée seulement si absente) : dépôt GitOps des
+# déploiements (GitLab), branche suivie, projet Harbor des applications. Le mode de réparation vient de sentinel_dry_run.
+sentinel_settings_gitops_project: plateforme/deploiements
+sentinel_settings_gitops_branch: main
+sentinel_settings_registry_project: applications
 # Saturation : alerte quand un nœud dépasse ce pourcentage pendant sentinel_saturation_samples mesures de suite
 sentinel_saturation_percent: 90
 sentinel_saturation_samples: 3
