@@ -21,7 +21,7 @@ rôle `sudo_guard` : un mot de passe faux arrête le run en 15 s, avant toute mo
 | `cluster_dns` | `*.devzone.internal` résolu vers Traefik dans les pods (CoreDNS) et dans la VM (DaemonSet `/etc/hosts`) |
 | `certs` | cert-manager signe avec la CA locale, certificat `*.devzone.internal` (réémis si la CA change) |
 | `policies` | Kyverno : `Service` `NodePort` / `LoadBalancer` refusés |
-| `portal` | portail Homepage, découverte automatique des routes |
+| `portal` | règle Kyverno d'annotation automatique des routes (liens du portail) ; retrait de Homepage (release, namespace) ; le portail est la console (`sentinel`) |
 | `access` | port-forward Traefik sur `127.0.0.1:80/443`, `/etc/hosts`, CA dans le Trousseau |
 | `argocd` | Argo CD exposé par Traefik |
 | `identity` | Zitadel + PostgreSQL (CloudNativePG), secrets dans `~/.devzone` |
@@ -202,21 +202,18 @@ kubectl --context devzone get validatingpolicy restrict-service-types
 kubectl --context devzone create service nodeport test --tcp=80   # doit être refusé
 ```
 
-## Portail des services (Homepage)
+## Portail (console devzone)
 
-- Rôle `portal` : Homepage (chart épinglé 2.1.0), sur `https://devzone.internal`. Il liste les applications
-  exposées par un `Ingress` ou un `IngressRoute`, avec un lien cliquable vers chacune.
-- **Automatique** : une règle Kyverno (`MutatingPolicy` `homepage-auto-discovery`) ajoute
-  `gethomepage.dev/enabled: "true"` à tout nouvel `Ingress` / `IngressRoute`, avec le namespace comme
-  groupe. Une application déployée (par Argo CD ou à la main) apparaît d'elle-même, sans configuration.
-- Pour un nom, une icône ou une description propres, l'application peut porter ses propres annotations
-  `gethomepage.dev/*` : la règle ne touche pas une ressource déjà annotée. Pour la masquer :
-  `gethomepage.dev/enabled: "false"`.
-- Argo CD et le dashboard Traefik sont annotés explicitement (groupe « Plateforme »).
-- État affiché (running, not found) : Homepage cherche les pods étiquetés
-  `app.kubernetes.io/name=<nom de la route>`. Si la route et les pods ne portent pas le même nom,
-  ajouter `gethomepage.dev/pod-selector: <sélecteur>` sur la route.
-- Droits de Homepage : lecture seule (`get`, `list`) sur les Ingress, IngressRoute, pods et nœuds.
+- Le portail est la console de la sentinelle (rôle `sentinel`), sur `https://devzone.internal` (`portal_host`).
+  Homepage a été retiré : le rôle `portal` ne fait plus que supprimer ses restes (release, namespace, règle Kyverno
+  `homepage-auto-discovery`), de façon idempotente.
+- Accès : tout compte avec le rôle `portail` (connexion Zitadel, middleware SSO). La supervision est réservée au rôle
+  `superadmin`, vérifié par l'API de la sentinelle.
+- Les liens des services viennent des annotations `gethomepage.dev/*` des `Ingress` (lues par la sentinelle, route
+  `/api/links`) : les services gardent leurs annotations, le portail n'en a plus besoin pour s'afficher.
+- Exposition automatique : la règle Kyverno (rôle `portal`) annote toute nouvelle route (`enabled`, groupe = son
+  namespace) ; elle apparaît donc dans le portail sans rien ajouter. Des annotations explicites (`name`, `href`…)
+  restent prioritaires.
 - Limites : la mutation s'applique à la création ou à la mise à jour d'une route ; les icônes sont
   chargées par le navigateur depuis Internet.
 
@@ -249,6 +246,7 @@ la session est valide. Les droits sont les **rôles du projet Zitadel** `identit
 | Argo CD | OIDC (`sso_oidc_clients`), droits par rôle (`argocd-admin`, `argocd-lecture`) | un clic « Zitadel » (Argo CD n'a pas de redirection automatique) ; compte `admin` local désactivé |
 | Nexus | middleware SSO + en-tête d'identité (realm Rut Auth) + comptes synchronisés (sonde `nexususers`) | accès direct |
 | Harbor | OIDC | un clic « Login via OIDC » (pas de redirection automatique) |
+| Supervision (devzone-sentinel) | middleware SSO + en-tête des groupes ; droits vérifiés par l'API (rôle `superadmin`, réservé à l'administrateur de la plateforme) | accès direct |
 
 **Ajouter un service** (choisir le premier cas qui s'applique) :
 
@@ -302,6 +300,20 @@ Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'u
 - Admin : `admin`, mot de passe dans `~/.devzone/nexus-admin-password`.
 - Limites de l'édition Community : pas de connexion par Zitadel (SAML/OIDC réservés à la Pro), pas de haute
   disponibilité, plafonds d'usage, télémétrie d'usage envoyée à Sonatype. Images et charts passent par Harbor.
+
+## Console devzone (sentinelle)
+
+- Adresse : `https://devzone.internal` (portail, derrière le SSO, rôle `portail` exigé). Namespace `devzone-sentinel`.
+- Deux composants : `sentinel` (API JSON, `/api`, derrière le SSO) et `sentinel-web` (interface, `/`, derrière le SSO).
+  Sans SSO : `/healthz` (sonde de vie) et `/api/events` (événements des sondes, authentifiés par leur propre jeton).
+- Versions épinglées dans `versions.yml` (`sentinel_version`, `sentinel_web_version`) : les images sont construites
+  dans minikube, étiquetées `<version>-<commit>`, et reconstruites seulement si l'étiquette manque.
+- Réparation prudente : `sentinel_dry_run: true` (inventaire) ; la sentinelle décrit ses actions sans les exécuter.
+  Ses droits d'écriture (supprimer un pod, redémarrer un déploiement) sont limités aux namespaces de
+  `sentinel_repair_namespaces`.
+- Le jeton des sondes (`EVENTS_TOKEN`) est généré une seule fois dans le secret `sentinel-events-token`. Les sondes
+  le reçoivent par un fichier `~/.devzone/sentinel-events-token` (0600), copié du secret en fin de rôle `sentinel`
+  (`roles/probes/tasks/events.yml`) ; la section `events` de leur configuration pointe vers ce fichier et vers la CA locale.
 
 ## Autonomie après la mise en place
 
@@ -453,8 +465,8 @@ Les commandes se lancent depuis ce dossier (`infraAsCode/ansible`). La clé du c
 rien à saisir.
 
 ```bash
-ansible-vault view inventory/group_vars/devmac/vault.yml                     # tout le coffre
-ansible-vault view inventory/group_vars/devmac/vault.yml | grep zitadel_admin # une seule entrée
+ansible-vault view inventory/group_vars/devzone/vault.yml                     # tout le coffre
+ansible-vault view inventory/group_vars/devzone/vault.yml | grep zitadel_admin # une seule entrée
 ```
 
 | Service | Adresse | Identifiant | Mot de passe |

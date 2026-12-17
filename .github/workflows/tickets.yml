@@ -16,7 +16,7 @@ on:
 permissions: {}
 jobs:
   tickets:
-    uses: simdevWarden/repowarden/.github/workflows/tickets.yml@47901eac7cb78d36a27cb1da621b1721cf2970a5 # v4.19.1
+    uses: simdevWarden/repowarden/.github/workflows/tickets.yml@b23ac03e4ca297fe5f1d3b00f42485f08bf577bf # v4.19.3
     permissions: { contents: write, issues: write, pull-requests: write, statuses: write }
     # GitHub App (repowarden app init) : ses actions déclenchent les autres workflows
     # auto-create : true = crée un ticket « à valider » pour PR sans ticket,

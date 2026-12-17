@@ -148,12 +148,10 @@ policies_chart_repo_url: https://kyverno.github.io/kyverno/
 policies_chart_version: "3.10.0"
 policies_namespace: kyverno
 
-# Portail Homepage : liste automatiquement les applications exposées (Ingress, IngressRoute)
-portal_chart_repo_name: devzone-homepage
-portal_chart_repo_url: https://jameswynn.github.io/helm-charts
-portal_chart_version: "2.1.0"
-portal_namespace: homepage
+# Portail = console de la plateforme (rôle sentinel) : répond sur le domaine racine, derrière le SSO.
+# Homepage a été retiré ; portal_namespace n'existe plus que pour supprimer ses restes (rôle portal).
 portal_host: "{{ devzone_domain }}"
+portal_namespace: homepage
 
 # Identité (Zitadel) : organisations natives ; base PostgreSQL gérée par CloudNativePG.
 # Secrets générés sur le Mac dans ~/.devzone (0600), jamais dans Git.
@@ -197,6 +195,49 @@ identity_project: devzone
 # changement de domaine, aucune sauvegarde de l'ancien n'est restaurée (Zitadel repart à neuf, tout ce qu'il contient
 # est recréé par Ansible), et les sauvegardes de l'ancien domaine restent intactes.
 identity_backup_name: "zitadel-db-{{ devzone_domain | replace('.', '-') }}"
+
+# Sentinelle : console de surveillance de la plateforme (namespace devzone-sentinel) : API JSON (sentinel) et interface
+# web (sentinel-web). Dépôts et versions épinglés dans versions.yml (sentinel_version, sentinel_web_version).
+# La console est le portail : elle répond sur portal_host (pas de sous-domaine dédié).
+sentinel_namespace: devzone-sentinel
+sentinel_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel"
+sentinel_web_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-sentinel-web"
+sentinel_image_name: devzone-sentinel
+sentinel_web_image_name: devzone-sentinel-web
+# Construction de l'image de la sentinelle (pas de Dockerfile) : ko épinglé, plateforme du nœud, archive temporaire
+sentinel_ko_version: v0.19.2
+sentinel_arch: "{{ gitlab_runner_node_arch }}"
+sentinel_ko_tarball: "{{ sentinel_src_dir }}.tar"
+# Mesures de la surveillance : volume persistant, pour garder les tendances après un redémarrage
+sentinel_metrics_storage: 1Gi
+sentinel_metrics_dir: /data/metrics
+sentinel_cpu_request: 100m
+sentinel_memory_request: 128Mi
+sentinel_memory_limit: 256Mi
+sentinel_web_cpu_request: 100m
+sentinel_web_memory_request: 256Mi
+sentinel_web_memory_limit: 512Mi
+# Réparation prudente : tant que c'est vrai, la sentinelle décrit les actions sans les exécuter. Passer à false
+# seulement après avoir relu ses décisions.
+sentinel_dry_run: true
+# Saturation : alerte quand un nœud dépasse ce pourcentage pendant sentinel_saturation_samples mesures de suite
+sentinel_saturation_percent: 90
+sentinel_saturation_samples: 3
+# Namespaces où la sentinelle peut supprimer un pod ou redémarrer un déploiement (Role, jamais ClusterRole).
+# Uniquement des namespaces créés avant la sentinelle (gitlab, dernier rôle joué, n'en fait pas partie).
+sentinel_repair_namespaces:
+  - "{{ traefik_namespace }}"
+  - "{{ identity_namespace }}"
+  - "{{ harbor_namespace }}"
+  - "{{ nexus_namespace }}"
+  - "{{ argocd_namespace }}"
+# En-têtes d'identité effacés à l'entrée de la console (strip-identity), puis posés seulement par le SSO
+sentinel_identity_headers:
+  X-Auth-Request-User: ""
+  X-Auth-Request-Email: ""
+  X-Auth-Request-Groups: ""
+# En-tête des groupes lu par la sentinelle et par son interface (GROUPS_HEADER)
+sentinel_groups_header: X-Auth-Request-Groups
 
 # Nexus Repository Community Edition : bibliothèques Maven, npm, PyPI (Harbor gère les images et charts).
 # Limites de la CE : pas de SSO natif, plafonds d'usage (composants et requêtes par jour).
@@ -264,8 +305,9 @@ healthcheck_label: dev.devzone.healthcheck
 healthcheck_interval_seconds: 300
 # Adresses surveillées (code HTTP attendu inférieur à 400, certificat vérifié avec la CA locale)
 healthcheck_urls:
-  # Portail et dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
-  - "https://{{ portal_host }}/"
+  # Portail (console) : /healthz est public (200), sans SSO ; le reste du portail est derrière le SSO
+  - "https://{{ portal_host }}/healthz"
+  # Dashboard derrière le SSO : une redirection 302 vers Zitadel compte comme « en service »
   - "https://{{ sso_host }}/ping"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
   - "https://{{ argocd_host }}/"
@@ -287,6 +329,8 @@ sso_roles:
   - { key: nexus, displayName: Nexus }
   - { key: argocd-lecture, displayName: Argo CD en lecture }
   - { key: argocd-admin, displayName: Argo CD en administration }
+  # Supervision de la plateforme (devzone-sentinel) : réservé à l'administrateur de la plateforme
+  - { key: superadmin, displayName: Superadmin de la plateforme }
 # Clients OIDC de la plateforme : pour chacun, le rôle sso crée l'application dans le projet Zitadel identity_project
 # (rôles du projet dans le claim « groups ») et range clientId/clientSecret dans le secret indiqué.
 # Ajouter un service qui parle OIDC = une entrée ici + sa configuration côté service (voir README).
@@ -307,7 +351,7 @@ sso_oidc_clients:
 # Nom d'utilisateur réel de l'admin dans Zitadel (construit avec le domaine de l'organisation)
 sso_admin_username: "{{ identity_admin_user }}@{{ identity_first_org }}.{{ identity_host }}"
 # Rôles attribués au compte admin de la plateforme
-sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin]
+sso_admin_roles: [portail, traefik-admin, nexus, argocd-lecture, argocd-admin, superadmin]
 # Sauvegardes quotidiennes (03:00, ou au réveil du Mac) hors de la VM, et restauration automatique
 # après une reconstruction (base vide + sauvegarde présente). Rétention : backups_keep sauvegardes par élément.
 backups_dir: "{{ ansible_facts['env']['HOME'] }}/DevzoneBackups"
@@ -344,6 +388,8 @@ verify_routes:
   - { url: "https://{{ harbor_host }}/api/v2.0/ping", code: 200 }
   - { url: "https://{{ argocd_host }}/", code: 200 }
   - { url: "https://{{ identity_host }}/ui/console", code: 200 }
+  # Portail (console) : /healthz public (sonde de vie), le reste derrière le SSO
+  - { url: "https://{{ portal_host }}/healthz", code: 200 }
 verify_sso_protected:
   - "https://{{ portal_host }}/"
   - "https://{{ traefik_dashboard_host }}/dashboard/"
@@ -464,6 +510,9 @@ probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
+# Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
+# écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git
+probes_events_token_file: "{{ ansible_facts['env']['HOME'] }}/.devzone/sentinel-events-token"
 # Sondes lancées à l'ouverture de session (autostart) et à chaque passage de la surveillance (healthcheck)
 probes_at_login: [cluster]
 probes_periodic: [cluster, reaper, http, load, nexususers]

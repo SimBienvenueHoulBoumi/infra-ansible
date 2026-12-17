@@ -1,0 +1,36 @@
+---
+# Événements des sondes vers la sentinelle. Appelé en fin de rôle sentinel (include_role, tasks_from: events), une fois
+# le secret sentinel-events-token créé : le jeton est copié dans un fichier réservé à l'utilisateur (0600), que les
+# sondes lisent ; la configuration est ensuite régénérée avec la section « events ». Le jeton ne s'affiche jamais.
+
+- name: Lire le jeton des sondes dans le secret de la sentinelle
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    api_version: v1
+    kind: Secret
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-events-token
+  register: probes_events_secret
+  no_log: true
+
+- name: Vérifier que le secret du jeton existe
+  ansible.builtin.assert:
+    that: probes_events_secret.resources | length == 1
+    fail_msg: "Secret sentinel-events-token absent du namespace {{ sentinel_namespace }} : le rôle sentinel doit passer avant."
+    quiet: true
+  no_log: true
+
+- name: Écrire le jeton des sondes dans un fichier lisible par l'utilisateur seul (0600)
+  ansible.builtin.copy:
+    content: "{{ (probes_events_secret.resources | first).data.token | b64decode }}"
+    dest: "{{ probes_events_token_file }}"
+    mode: "0600"
+  no_log: true
+
+- name: Régénérer la configuration des sondes avec la section events
+  ansible.builtin.template:
+    src: probes.yaml.j2
+    dest: "{{ probes_config }}"
+    mode: "0600"
+  vars:
+    probes_events_ready: true
