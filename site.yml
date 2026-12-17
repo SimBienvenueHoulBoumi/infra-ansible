@@ -60,6 +60,8 @@
       tags: [nexus]
     - role: operator
       tags: [operator]
+    - role: sentinel
+      tags: [sentinel]
     - role: gitops
       tags: [gitops]
     - role: autostart

@@ -90,3 +90,24 @@
           {{ verify_bot.resources | length }} CronJob ; dernier passage {{ verify_bot_status }}
           (journal : kubectl -n {{ repowarden_bot_namespace }} logs job/<dernier>).
         quiet: true
+
+    - name: Lire les déploiements de la console (sentinelle et interface)
+      kubernetes.core.k8s_info:
+        context: "{{ minikube_profile }}"
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ sentinel_namespace }}"
+        name: "{{ item }}"
+      loop: [sentinel, sentinel-web]
+      register: verify_sentinel
+
+    - name: Vérifier que la console est prête (deux déploiements disponibles)
+      ansible.builtin.assert:
+        that:
+          - item.resources | length == 1
+          - item.resources[0].status.conditions | selectattr("type", "equalto", "Available") | selectattr("status", "equalto", "True") | list | length == 1
+        fail_msg: "Déploiement {{ item.item }} de la console non disponible (namespace {{ sentinel_namespace }})."
+        quiet: true
+      loop: "{{ verify_sentinel.results }}"
+      loop_control:
+        label: "{{ item.item }}"
