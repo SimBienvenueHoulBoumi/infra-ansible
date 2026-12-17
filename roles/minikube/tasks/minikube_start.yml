@@ -28,27 +28,48 @@
 - name: Démarrer le cluster minikube
   when: not minikube_vm_running
   block:
+    - name: Créer le dossier des verrous
+      ansible.builtin.file:
+        path: "{{ processes_lock_dir }}"
+        state: directory
+        mode: "0700"
+
+    # Verrou partagé avec la sonde cluster (devzone-probes) : une seule action cluster à la fois.
+    # Le script relit l'état sous le verrou ; rc 99 = la VM a été démarrée par un autre lanceur entre-temps.
     - name: Lancer minikube start (durée maximale minikube_start_timeout)
-      ansible.builtin.command: >-
-        {{ minikube_bin }} start
-        -p {{ minikube_profile }}
-        --driver={{ minikube_driver }}
-        {% for opt in minikube_start_extra %}{{ opt }} {% endfor %}
-        --cni={{ minikube_cni }}
-        --embed-certs
-        --cpus={{ minikube_cpus }}
-        --memory={{ minikube_memory_mb }}
-        --disk-size={{ minikube_disk_size }}
-        --kubernetes-version={{ minikube_kubernetes_version }}
-        --container-runtime={{ minikube_container_runtime }}
-        {% for opt in minikube_kubelet_extra %}--extra-config={{ opt }} {% endfor %}
+      ansible.builtin.command:
+        argv: "{{ processes_lock_cmd + [processes_cluster_lock, 'sh', '-c', minikube_start_script] }}"
+      vars:
+        minikube_start_script: |
+          set -eu
+          # Relit l'état sous le verrou : un autre lanceur a pu démarrer la VM entre notre lecture d'état
+          # et l'obtention du verrou ; relancer start sur une VM en marche peut réinitialiser le cluster.
+          status="$({{ minikube_bin }} status -p {{ minikube_profile }} -o json 2>/dev/null || true)"
+          case "$status" in
+            *'"Host":"Running"'*) exit 99 ;;
+          esac
+          exec {{ minikube_bin }} start \
+            -p {{ minikube_profile }} \
+            --driver={{ minikube_driver }}{% for opt in minikube_start_extra %} \
+            {{ opt }}{% endfor %} \
+            --cni={{ minikube_cni }} \
+            --embed-certs \
+            --cpus={{ minikube_cpus }} \
+            --memory={{ minikube_memory_mb }} \
+            --disk-size={{ minikube_disk_size }} \
+            --kubernetes-version={{ minikube_kubernetes_version }} \
+            --container-runtime={{ minikube_container_runtime }}{% for opt in minikube_kubelet_extra %} \
+            --extra-config={{ opt }}{% endfor %}
       timeout: "{{ minikube_start_timeout }}"
-      changed_when: true
+      register: minikube_start_result
+      failed_when: minikube_start_result.rc not in [0, 99]
+      changed_when: minikube_start_result.rc == 0
   rescue:
     - name: Expliquer l'échec du démarrage
       ansible.builtin.fail:
         msg:
           - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
+          - "Délai de verrou dépassé : une autre action cluster tient le verrou (sonde ou autre playbook)."
           - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
           - "macOS : vérifier que qemu est installé (brew list qemu) ; Linux : que Docker répond (docker info)."
           - "Journal détaillé : minikube logs -p {{ minikube_profile }}"
