@@ -192,6 +192,94 @@
   loop_control:
     label: "{{ item }}"
 
+# Configuration modifiable depuis la console : créées seulement si absentes, pour ne jamais écraser un réglage
+# déjà fait depuis la console. Valeurs initiales tirées de l'inventaire.
+- name: Vérifier si la configuration de la sentinelle existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-settings
+  register: sentinel_settings_existing
+
+- name: Créer la configuration de la sentinelle seulement si elle n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sentinel-settings
+        namespace: "{{ sentinel_namespace }}"
+      data:
+        gitops.url: "https://{{ gitlab_host }}"
+        gitops.project: "{{ sentinel_settings_gitops_project }}"
+        gitops.branch: "{{ sentinel_settings_gitops_branch }}"
+        registry.url: "https://{{ harbor_host }}"
+        registry.project: "{{ sentinel_settings_registry_project }}"
+        repair.mode: "{{ 'dry-run' if sentinel_dry_run else 'active' }}"
+  when: sentinel_settings_existing.resources | length == 0
+
+- name: Vérifier si le secret de la sentinelle existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: Secret
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-secrets
+  register: sentinel_secrets_existing
+  no_log: true
+
+# Secret vide : aucun jeton GitLab n'est connu au départ (clé gitlab-token absente, ajoutée plus tard).
+- name: Créer le secret de la sentinelle vide seulement s'il n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: Secret
+      type: Opaque
+      metadata:
+        name: sentinel-secrets
+        namespace: "{{ sentinel_namespace }}"
+  when: sentinel_secrets_existing.resources | length == 0
+  no_log: true
+
+# Accès de la sentinelle à sa seule configuration : get, watch, update et patch sur les deux objets nommés, rien
+# d'autre (ni create, ni delete). Kubernetes ne restreint pas watch par nom : le client filtre par metadata.name.
+- name: Donner à la sentinelle l'accès à sa seule configuration (Role et RoleBinding)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition: "{{ item }}"
+  loop:
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata:
+        name: sentinel-configuration
+        namespace: "{{ sentinel_namespace }}"
+      rules:
+        - apiGroups: [""]
+          resources: [configmaps]
+          resourceNames: [sentinel-settings]
+          verbs: [get, list, watch, update, patch]
+        - apiGroups: [""]
+          resources: [secrets]
+          resourceNames: [sentinel-secrets]
+          verbs: [get, list, watch, update, patch]
+    - apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata:
+        name: sentinel-configuration
+        namespace: "{{ sentinel_namespace }}"
+      roleRef:
+        apiGroup: rbac.authorization.k8s.io
+        kind: Role
+        name: sentinel-configuration
+      subjects:
+        - kind: ServiceAccount
+          name: sentinel
+          namespace: "{{ sentinel_namespace }}"
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"
+
 - name: Déployer la sentinelle et son interface (volume, services, déploiements) et attendre qu'ils soient prêts
   kubernetes.core.k8s:
     context: "{{ minikube_profile }}"
@@ -252,6 +340,14 @@
                     value: "{{ sentinel_groups_header }}"
                   - name: METRICS_DIR
                     value: "{{ sentinel_metrics_dir }}"
+                  # Configuration modifiable depuis la console (ConfigMap et Secret), dans le namespace du pod
+                  - name: SETTINGS_CONFIGMAP
+                    value: sentinel-settings
+                  - name: SETTINGS_SECRET
+                    value: sentinel-secrets
+                  - name: POD_NAMESPACE
+                    valueFrom:
+                      fieldRef: { fieldPath: metadata.namespace }
                   # Valeurs de l'environnement : toujours des chaînes (un booléen ou un nombre seraient refusés)
                   - name: DRY_RUN
                     value: "{{ sentinel_dry_run | string | lower }}"
