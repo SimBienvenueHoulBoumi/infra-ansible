@@ -251,7 +251,28 @@
   when: sentinel_secrets_existing.resources | length == 0
   no_log: true
 
-# Accès de la sentinelle à sa seule configuration : get, watch, update et patch sur les deux objets nommés, rien
+# Registre des clusters (agents) : créé seulement s'il est absent, pour ne jamais effacer les clusters déjà connectés.
+# Vide au départ : le point d'entrée des agents y inscrit chaque cluster enregistré.
+- name: Vérifier si le registre des clusters existe déjà
+  kubernetes.core.k8s_info:
+    context: "{{ minikube_profile }}"
+    kind: ConfigMap
+    namespace: "{{ sentinel_namespace }}"
+    name: sentinel-clusters
+  register: sentinel_clusters_existing
+
+- name: Créer le registre des clusters seulement s'il n'existe pas
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: v1
+      kind: ConfigMap
+      metadata:
+        name: sentinel-clusters
+        namespace: "{{ sentinel_namespace }}"
+  when: sentinel_clusters_existing.resources | length == 0
+
+# Accès de la sentinelle à sa seule configuration : get, watch, update et patch sur les objets nommés, rien
 # d'autre (ni create, ni delete). Kubernetes ne restreint pas watch par nom : le client filtre par metadata.name.
 - name: Donner à la sentinelle l'accès à sa seule configuration (Role et RoleBinding)
   kubernetes.core.k8s:
@@ -266,7 +287,7 @@
       rules:
         - apiGroups: [""]
           resources: [configmaps]
-          resourceNames: [sentinel-settings]
+          resourceNames: [sentinel-settings, sentinel-clusters]
           verbs: [get, list, watch, update, patch]
         - apiGroups: [""]
           resources: [secrets]
@@ -364,6 +385,12 @@
                     value: sentinel-settings
                   - name: SETTINGS_SECRET
                     value: sentinel-secrets
+                  # Registre des clusters (agents), dans le namespace du pod, et URL publique de la plateforme que
+                  # les agents appellent (phase 1)
+                  - name: CLUSTERS_CONFIGMAP
+                    value: sentinel-clusters
+                  - name: PLATFORM_URL
+                    value: "https://{{ portal_host }}"
                   # Hôtes autorisés pour gitops.url et registry.url (aucun appel sortant ailleurs)
                   - name: SETTINGS_ALLOWED_HOSTS
                     value: "{{ gitlab_host }},{{ harbor_host }}"
@@ -544,6 +571,30 @@
         routes:
           - match: "Host(`{{ portal_host }}`) && Path(`/api/events`) && Method(`POST`)"
             priority: 100
+            middlewares:
+              - name: strip-identity
+            services:
+              - name: sentinel
+                port: http
+        tls: {}
+
+# Point d'entrée des agents (phase 1) : enregistrement et connexion sortante, sans SSO (l'agent n'a pas de session).
+# Seul strip-identity s'applique. Priorité 200 : au-dessus de la route /api de l'Ingress sentinel (SSO) et des
+# événements des sondes (100).
+- name: Exposer le point d'entrée des agents par un IngressRoute (chemin /api/agents, sans SSO)
+  kubernetes.core.k8s:
+    context: "{{ minikube_profile }}"
+    definition:
+      apiVersion: traefik.io/v1alpha1
+      kind: IngressRoute
+      metadata:
+        name: sentinel-agents
+        namespace: "{{ sentinel_namespace }}"
+      spec:
+        entryPoints: [websecure]
+        routes:
+          - match: "Host(`{{ portal_host }}`) && PathPrefix(`/api/agents`)"
+            priority: 200
             middlewares:
               - name: strip-identity
             services:

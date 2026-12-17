@@ -1,6 +1,8 @@
 # Géré par Ansible (rôle devzonectl) depuis l'inventaire : ne pas éditer à la main.
 kubeContext: {{ minikube_profile }}
 caFile: {{ certs_ca_file }}
+# Version épinglée de l'agent (versions.yml) : devzonectl agent install l'utilise par défaut
+agentVersion: {{ agent_version }}
 backup:
   dir: {{ backups_dir }}
   keep: {{ backups_keep }}
