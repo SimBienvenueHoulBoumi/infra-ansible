@@ -349,6 +349,9 @@
                     value: sentinel-settings
                   - name: SETTINGS_SECRET
                     value: sentinel-secrets
+                  # Hôtes autorisés pour gitops.url et registry.url (aucun appel sortant ailleurs)
+                  - name: SETTINGS_ALLOWED_HOSTS
+                    value: "{{ gitlab_host }},{{ harbor_host }}"
                   - name: POD_NAMESPACE
                     valueFrom:
                       fieldRef: { fieldPath: metadata.namespace }
