@@ -125,7 +125,7 @@
           resources: [pods, nodes, namespaces]
           verbs: [get, list, watch]
         - apiGroups: [apps]
-          resources: [deployments, statefulsets, replicasets]
+          resources: [deployments, statefulsets, replicasets, daemonsets]
           verbs: [get, list, watch]
         - apiGroups: [networking.k8s.io]
           resources: [ingresses]
