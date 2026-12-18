@@ -318,6 +318,7 @@ Dans tous les cas, ajouter à `verify_sso_identity` une requête qui renvoie l'u
 ## Autonomie après la mise en place
 
 Tout passe par l'outil Go `devzonectl` (`tools/devzonectl`, testé : `make test`), compilé par le rôle `devzonectl` :
+Il est exposé dans le PATH (lien vers `~/.devzone/bin/devzonectl`) pour pouvoir le lancer par son nom.
 
 | Commande | Rôle |
 |---|---|

@@ -1,8 +1,16 @@
 ---
 # Suppression de tous les profils minikube et de ~/.minikube (destructif).
 # Appelé par reset.yml, jamais par site.yml.
+- name: Créer le dossier des verrous
+  ansible.builtin.file:
+    path: "{{ processes_lock_dir }}"
+    state: directory
+    mode: "0700"
+
+# Verrou partagé avec la sonde cluster : évite un delete pendant un start (ou l'inverse).
 - name: Supprimer tous les profils minikube
-  ansible.builtin.command: "{{ minikube_bin }} delete --all --purge"
+  ansible.builtin.command:
+    argv: "{{ processes_lock_cmd + [processes_cluster_lock, minikube_bin, 'delete', '--all', '--purge'] }}"
   register: minikube_reset_result
   failed_when: minikube_reset_result.rc != 0 and 'does not exist' not in minikube_reset_result.stderr
   changed_when: minikube_reset_result.rc == 0

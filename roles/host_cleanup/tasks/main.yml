@@ -1,8 +1,16 @@
 ---
 # Nettoyage de l'hôte (appelé par reset.yml), macOS ou Linux. Destructif : clusters minikube inclus.
 # Les sauvegardes sont gardées.
+- name: Créer le dossier des verrous
+  ansible.builtin.file:
+    path: "{{ processes_lock_dir }}"
+    state: directory
+    mode: "0700"
+
+# Verrou partagé avec la sonde cluster : évite un delete pendant un start (ou l'inverse).
 - name: Supprimer tous les profils minikube et le dossier ~/.minikube
-  ansible.builtin.command: "{{ minikube_bin }} delete --all --purge"
+  ansible.builtin.command:
+    argv: "{{ processes_lock_cmd + [processes_cluster_lock, minikube_bin, 'delete', '--all', '--purge'] }}"
   register: host_cleanup_minikube
   failed_when: host_cleanup_minikube.rc != 0 and 'does not exist' not in host_cleanup_minikube.stderr
   changed_when: host_cleanup_minikube.rc == 0
@@ -44,5 +52,6 @@
     - "{{ probes_bin }}"
     - "{{ probes_config }}"
     - "{{ devzonectl_bin }}"
+    - "{{ devzonectl_link }}"
     - "{{ devzonectl_config }}"
     - "{{ autonomy_log_dir }}/health"

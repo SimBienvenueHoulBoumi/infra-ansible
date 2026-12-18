@@ -2,6 +2,8 @@
 # Reconstruction complète, en une seule commande et une seule saisie du mot de passe sudo :
 # sauvegarde de l'existant, suppression (reset.yml), réinstallation (site.yml) avec restauration automatique.
 #   ansible-playbook rebuild.yml -K
+# Cluster présent mais pas sauvegardable (arrêté, dégradé) : arrêt avant toute suppression. Pour reconstruire quand
+# même, en repartant des dernières sauvegardes de devzonectl : ansible-playbook rebuild.yml -K -e rebuild_sans_sauvegarde=true
 - name: Sauvegarder avant de supprimer
   hosts: devzone
   pre_tasks:
@@ -19,6 +21,25 @@
       ansible.builtin.stat:
         path: "{{ devzonectl_bin }}"
       register: rebuild_tool
+
+    # minikube status : 0 = tout tourne, 85 = profil absent (rien à sauvegarder), autre = arrêté ou dégradé.
+    # Cas du 17/12 : cluster réinitialisé par minikube, status ≠ 0, la sauvegarde était sautée en silence alors que
+    # reset.yml allait supprimer la VM et les seules données plus récentes que les sauvegardes.
+    - name: Refuser de supprimer un cluster qu'on ne peut pas sauvegarder
+      ansible.builtin.fail:
+        msg:
+          - >-
+            Le cluster {{ minikube_profile }} existe mais ne tourne pas normalement
+            (minikube status rc={{ rebuild_status.rc }}) : sauvegarde impossible, rien n'est supprimé.
+          - "Dernières sauvegardes : {{ backups_dir }} (devzonectl)."
+          - >-
+            Données plus récentes : copier d'abord les volumes de la VM, avec
+            minikube ssh -p {{ minikube_profile }} "sudo tar czf /mnt/vdb1/volumes.tar.gz -C /tmp hostpath-provisioner"
+            puis minikube cp -p {{ minikube_profile }} {{ minikube_profile }}:/mnt/vdb1/volumes.tar.gz {{ backups_dir }}/
+          - "Reconstruire quand même depuis les dernières sauvegardes : ansible-playbook rebuild.yml -K -e rebuild_sans_sauvegarde=true"
+      when:
+        - rebuild_status.rc not in [0, 85]
+        - not (rebuild_sans_sauvegarde | default(false) | bool)
 
     - name: Sauvegarder les bases et les volumes (la reconstruction s'arrête si la sauvegarde échoue)
       ansible.builtin.command: "{{ devzonectl_bin }} -config {{ devzonectl_config }} backup"

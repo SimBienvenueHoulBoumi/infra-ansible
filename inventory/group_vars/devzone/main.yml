@@ -374,13 +374,24 @@ backups_databases:
     secrets: [iam-admin-pat]
   - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
   - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
+  # GitLab : sauvegardé, pas restauré automatiquement. Sa base n'est lisible qu'avec le gitlab-secrets.json d'origine
+  # (dossier gitlab-config), qu'une restauration sans écrasement ne remplacerait pas : restauration manuelle.
+  - { ns: "{{ gitlab_namespace }}", cluster: gitlab-db, db: gitlabhq_production, owner: "{{ gitlab_db_user }}", name: gitlab-db }
 # Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
 backups_volumes:
   - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
   - { ns: "{{ nexus_namespace }}", selector: app.kubernetes.io/name=nexus, container: nexus, path: /nexus-data/blobs, name: nexus-blobs }
+  - ns: "{{ gitlab_namespace }}"
+    selector: app.kubernetes.io/name=gitlab
+    container: gitlab
+    path: /var/opt/gitlab/git-data
+    name: gitlab-repos
+  - { ns: "{{ gitlab_namespace }}", selector: app.kubernetes.io/name=gitlab, container: gitlab, path: /etc/gitlab, name: gitlab-config }
 
 # Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
 devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
+# La plateforme affiche "devzonectl ..." : le lien expose le binaire (compilé dans ~/.devzone/bin) sous son nom dans le PATH.
+devzonectl_link: "{{ tools_bin_dir }}/devzonectl"
 devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
 go_bin: "{{ tools_bin_dir }}/go"
 # Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil
@@ -514,6 +525,15 @@ reaper_tunnel_grace: 5m
 probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
+# Verrou partagé cluster (sonde devzone-probes et Ansible) : un seul start/delete à la fois, quel que soit le lanceur.
+processes_lock_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/locks"
+processes_cluster_lock: "{{ processes_lock_dir }}/cluster.lock"
+# Agents devzone attendus (tout le reste aux préfixes gérés est un intrus ou un orphelin).
+processes_expected:
+  - "{{ healthcheck_label }}"
+  - "{{ backups_label }}"
+  - "{{ portforward_label }}"
+  - "{{ access_tunnel_label }}"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
 # écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git

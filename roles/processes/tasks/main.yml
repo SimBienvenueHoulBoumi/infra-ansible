@@ -1,0 +1,28 @@
+---
+# Réconcilie les agents devzone avec l'inventaire : retire les intrus, retire les orphelins
+# d'espace de travail, puis vérifie que chaque agent attendu est présent et chargé.
+
+- name: Réconcilier les agents selon le système
+  ansible.builtin.include_tasks:
+    file: "{{ ansible_facts['system'] }}.yml"
+
+- name: Contrôler que chaque agent attendu est présent et chargé
+  ansible.builtin.assert:
+    that:
+      - item in processes_loaded_labels
+      - item in processes_present_labels
+    fail_msg: >-
+      Agent devzone manquant ou non chargé : {{ item }}.
+      Attendus : {{ processes_expected }}. Chargés : {{ processes_loaded_labels }}.
+      Présents (fichier) : {{ processes_present_labels }}.
+      Lancer : ansible-playbook site.yml -K
+  loop: "{{ processes_expected }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Résumer la réconciliation des agents
+  ansible.builtin.debug:
+    msg:
+      removed_intruders: "{{ processes_removed_intruders | default([]) }}"
+      removed_orphans: "{{ processes_removed_orphans | default([]) }}"
+      kept_warnings: "{{ processes_kept_warnings | default([]) }}"

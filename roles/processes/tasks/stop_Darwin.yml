@@ -1,0 +1,47 @@
+---
+# macOS : arrête les agents devzone chargés, fichiers conservés.
+
+- name: Lister les agents utilisateur chargés
+  ansible.builtin.command: launchctl list
+  register: processes_stop_user
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Lister les agents système chargés
+  ansible.builtin.command: launchctl list
+  become: true
+  register: processes_stop_system
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Retenir les agents devzone chargés
+  ansible.builtin.set_fact:
+    processes_stop_user_labels: >-
+      {{ processes_stop_user.stdout_lines
+         | map('regex_search', 'dev\.devzone\.[^\s]+')
+         | select('string') | list | unique }}
+    processes_stop_system_labels: >-
+      {{ processes_stop_system.stdout_lines
+         | map('regex_search', 'dev\.devzone\.[^\s]+')
+         | select('string') | list | unique }}
+
+- name: Arrêter les agents utilisateur devzone
+  ansible.builtin.command: "launchctl bootout gui/{{ ansible_facts['user_uid'] }}/{{ item }}"
+  register: processes_stop_result
+  changed_when: processes_stop_result.rc == 0
+  failed_when: false
+  loop: "{{ processes_stop_user_labels }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Arrêter les agents système devzone
+  ansible.builtin.command: "launchctl bootout system/{{ item }}"
+  become: true
+  register: processes_stop_system_result
+  changed_when: processes_stop_system_result.rc == 0
+  failed_when: false
+  loop: "{{ processes_stop_system_labels }}"
+  loop_control:
+    label: "{{ item }}"
