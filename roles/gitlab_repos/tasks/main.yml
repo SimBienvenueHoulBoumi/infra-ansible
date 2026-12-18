@@ -65,7 +65,7 @@
     msg: >-
       Compte GitLab « {{ gitlab_repos_owner | default('(non défini)', true) }} » introuvable.
       Connectez-vous une fois à GitLab via SSO pour créer le compte, puis relancez :
-      ansible-playbook site.yml -K --tags gitlab_repos
+      ansible-playbook migrate-gitlab.yml
   when: gitlab_repos_owner | length == 0 or (gitlab_repos_owner_search.json is defined and gitlab_repos_owner_search.json | length == 0)
 
 - name: Chercher chaque projet du groupe
@@ -386,7 +386,7 @@
     msg: >-
       git config --global credential.helper n'est pas défini : le jeton de push ne peut pas être rangé.
       Sur macOS, lancez `git config --global credential.helper osxkeychain`, puis relancez
-      `ansible-playbook site.yml -K --tags gitlab_repos`. Le jeton n'est jamais écrit dans un fichier du dépôt.
+      `ansible-playbook migrate-gitlab.yml`. Le jeton n'est jamais écrit dans un fichier du dépôt.
   when: gitlab_repos_credential_helper.stdout | trim | length == 0
 
 - name: Considérer par défaut l'absence d'identifiants GitLab dans le trousseau
