@@ -1,0 +1,229 @@
+---
+# Dépôts privés du groupe devzone sur GitLab, avec sauvegarde par push mirror vers GitHub.
+# API GitLab avec le jeton administrateur (gitlab_api_token) ; aucun secret dans les journaux.
+
+- name: Chercher le groupe GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups?search={{ gitlab_repos_group }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_group_search
+  no_log: true
+
+- name: Créer le groupe GitLab (privé)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ gitlab_repos_group }}"
+      path: "{{ gitlab_repos_group }}"
+      visibility: private
+    status_code: [201]
+  register: gitlab_repos_group_created
+  when: gitlab_repos_group_search.json | selectattr('path', 'equalto', gitlab_repos_group) | list | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du groupe
+  ansible.builtin.set_fact:
+    gitlab_repos_group_id: >-
+      {{ gitlab_repos_group_created.json.id if gitlab_repos_group_created.json is defined
+         else (gitlab_repos_group_search.json | selectattr('path', 'equalto', gitlab_repos_group) | first).id }}
+
+- name: Chercher le propriétaire dans GitLab (compte créé à la 1re connexion SSO)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/users?username={{ gitlab_repos_owner }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_owner_search
+  when: gitlab_repos_owner | length > 0
+  no_log: true
+
+- name: Ajouter le propriétaire au groupe (Owner)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_repos_group_id }}/members"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      user_id: "{{ gitlab_repos_owner_search.json[0].id }}"
+      access_level: 50
+    status_code: [201, 409]
+  register: gitlab_repos_owner_added
+  when:
+    - gitlab_repos_owner | length > 0
+    - gitlab_repos_owner_search.json | length > 0
+  changed_when: gitlab_repos_owner_added.status == 201
+  no_log: true
+
+- name: Expliquer comment donner les droits Owner (compte GitLab introuvable)
+  ansible.builtin.debug:
+    msg: >-
+      Compte GitLab « {{ gitlab_repos_owner | default('(non défini)', true) }} » introuvable.
+      Connectez-vous une fois à GitLab via SSO pour créer le compte, puis relancez :
+      ansible-playbook site.yml -K --tags gitlab_repos
+  when: gitlab_repos_owner | length == 0 or (gitlab_repos_owner_search.json is defined and gitlab_repos_owner_search.json | length == 0)
+
+- name: Chercher chaque projet du groupe
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_project_search
+  no_log: true
+
+- name: Créer les projets manquants (privés)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ item.item.name }}"
+      path: "{{ item.item.name }}"
+      namespace_id: "{{ gitlab_repos_group_id }}"
+      visibility: private
+    status_code: [201]
+  loop: "{{ gitlab_repos_project_search.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Relire chaque projet (identifiant et branche par défaut)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_projects_read
+  no_log: true
+
+- name: Construire la liste des projets (identifiant et dépôt GitHub)
+  ansible.builtin.set_fact:
+    gitlab_repos_projects: "{{ (gitlab_repos_projects | default([])) + [project] }}"
+  vars:
+    project:
+      name: "{{ item.item.name }}"
+      github: "{{ item.item.github }}"
+      id: "{{ item.json.id }}"
+      default_branch: "{{ item.json.default_branch | default('') }}"
+  loop: "{{ gitlab_repos_projects_read.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Lister les branches de chaque projet (pour ne forcer develop que si elle existe)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/branches?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_branches
+  no_log: true
+
+- name: Définir la branche par défaut sur develop (seulement si la branche existe)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      default_branch: develop
+    status_code: [200]
+  loop: "{{ gitlab_repos_branches.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.status == 200
+    - item.json | selectattr('name', 'equalto', 'develop') | list | length > 0
+    - item.item.default_branch != 'develop'
+  changed_when: true
+  no_log: true
+
+- name: Avertir si le jeton GitHub est absent (miroirs ignorés)
+  ansible.builtin.debug:
+    msg: >-
+      vault_github_mirror_token est vide : les projets sont créés mais le push mirror
+      vers GitHub est ignoré. Renseignez le jeton puis relancez --tags gitlab_repos.
+  when: github_mirror_token | length == 0
+
+- name: Lire les miroirs distants de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/remote_mirrors"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_mirrors
+  when: github_mirror_token | length > 0
+  no_log: true
+
+- name: Créer le push mirror vers GitHub (URL avec jeton, comparaison sur l'URL masquée)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/remote_mirrors"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      url: "https://oauth2:{{ github_mirror_token }}@github.com/{{ item.item.github }}.git"
+      enabled: true
+      only_protected_branches: false
+      keep_divergent_refs: false
+    status_code: [201]
+  loop: "{{ gitlab_repos_mirrors.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    gitlab_repos_existing_mirror: >-
+      {{ item.json | selectattr('url', 'search', 'github.com/' ~ item.item.github ~ '.git') | list }}
+  when:
+    - github_mirror_token | length > 0
+    - gitlab_repos_existing_mirror | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Mettre à jour le push mirror existant (attributs)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/remote_mirrors/{{ (gitlab_repos_existing_mirror | first).id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      enabled: true
+      only_protected_branches: false
+      keep_divergent_refs: false
+    status_code: [200]
+  loop: "{{ gitlab_repos_mirrors.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    gitlab_repos_existing_mirror: >-
+      {{ item.json | selectattr('url', 'search', 'github.com/' ~ item.item.github ~ '.git') | list }}
+  when:
+    - github_mirror_token | length > 0
+    - gitlab_repos_existing_mirror | length > 0
+    - >-
+      not (gitlab_repos_existing_mirror | first).enabled
+      or (gitlab_repos_existing_mirror | first).only_protected_branches
+      or (gitlab_repos_existing_mirror | first).keep_divergent_refs
+  changed_when: true
+  no_log: true

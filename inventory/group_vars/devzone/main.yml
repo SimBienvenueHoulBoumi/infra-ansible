@@ -497,6 +497,17 @@ argocd_gitlab_webhook_secret: "{{ vault_argocd_gitlab_webhook_secret }}"
 # Intégration GitLab ↔ Argo CD : les dépôts du groupe GitLab « deployments » sont lus par Argo CD avec un jeton de
 # groupe en lecture seule (modèle d'identifiants), et un webhook déclenche la synchronisation à chaque push.
 gitlab_deploy_group: deployments
+
+# Dépôts privés créés dans GitLab (rôle gitlab_repos) : GitHub sert de sauvegarde par push mirror.
+gitlab_repos_group: devzone
+gitlab_repos:
+  - { name: devzone-probes, github: SimBienvenueHoulBoumi/devzone-probes }
+  - { name: devzone-agent, github: SimBienvenueHoulBoumi/devzone-agent }
+  - { name: devzone-org-operator, github: SimBienvenueHoulBoumi/devzone-org-operator }
+# Nom d'utilisateur GitLab du propriétaire (créé à la 1re connexion SSO) ; absent du coffre = ignoré avec avertissement.
+gitlab_repos_owner: "{{ vault_gitlab_repos_owner | default('') }}"
+# Jeton GitHub (fine-grained, Contents: read and write sur ces dépôts) pour le push mirror ; absent = miroirs ignorés.
+github_mirror_token: "{{ vault_github_mirror_token | default('') }}"
 # Intégration GitLab ↔ Nexus : variables CI/CD de l'instance (identifiants du compte CI masqués).
 gitlab_ci_variables:
   - { key: NEXUS_URL, value: "https://{{ nexus_host }}" }

@@ -80,3 +80,5 @@
       tags: [gitlab]
     - role: gitlab_runner
       tags: [gitlab_runner]
+    - role: gitlab_repos
+      tags: [gitlab_repos]
