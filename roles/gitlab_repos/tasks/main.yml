@@ -124,7 +124,7 @@
   loop_control:
     label: "{{ item.item.name }}"
 
-- name: Lister les branches de chaque projet (pour ne forcer develop que si elle existe)
+- name: Lister les branches de chaque projet GitLab (nombre avant import)
   ansible.builtin.uri:
     url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/branches?per_page=100"
     headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
@@ -134,26 +134,6 @@
   loop_control:
     label: "{{ item.name }}"
   register: gitlab_repos_branches
-  no_log: true
-
-- name: Définir la branche par défaut sur develop (seulement si la branche existe)
-  ansible.builtin.uri:
-    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
-    method: PUT
-    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
-    ca_path: "{{ certs_ca_file }}"
-    body_format: json
-    body:
-      default_branch: develop
-    status_code: [200]
-  loop: "{{ gitlab_repos_branches.results }}"
-  loop_control:
-    label: "{{ item.item.name }}"
-  when:
-    - item.status == 200
-    - item.json | selectattr('name', 'equalto', 'develop') | list | length > 0
-    - item.item.default_branch != 'develop'
-  changed_when: true
   no_log: true
 
 - name: Lire les miroirs distants de chaque projet
@@ -585,6 +565,26 @@
   loop_control:
     label: "{{ item.name }}"
   register: gitlab_repos_branches_after_import
+  no_log: true
+
+- name: Définir la branche par défaut sur develop (seulement si la branche existe après l'import)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      default_branch: develop
+    status_code: [200]
+  loop: "{{ gitlab_repos_branches_after_import.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.status == 200
+    - item.json | selectattr('name', 'equalto', 'develop') | list | length > 0
+    - item.item.default_branch != 'develop'
+  changed_when: true
   no_log: true
 
 - name: Construire la liste des miroirs avec le nombre de branches GitLab et GitHub

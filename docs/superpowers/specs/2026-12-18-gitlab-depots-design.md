@@ -28,7 +28,8 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
      jamais par `site.yml`).
    - groupe `devzone` (privé) ; projets privés `devzone-probes`, `devzone-agent`, `devzone-org-operator`
      (liste `gitlab_repos` dans `vars/migration-gitlab.yml` : nom + dépôt GitHub `owner/repo`), branche par défaut
-     `develop` ;
+     `develop` fixée après l'import si la branche existe et diffère du défaut (lecture des branches après import
+     réutilisée) ;
      la recherche de projet échappe le `/` du chemin en `%2F` (`urlencode` de Jinja n'encode pas `/`) ;
    - push mirror SSH `ssh://git@github.com/<owner>/<repo>.git`, `auth_method: ssh_public_key`,
      `only_protected_branches: false`, `keep_divergent_refs: false`, `enabled: false` à la création ; idempotent :
