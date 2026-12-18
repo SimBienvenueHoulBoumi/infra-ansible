@@ -320,12 +320,10 @@
     label: "{{ item.0.item.name }}"
   vars:
     mirror_pub: "{{ (gitlab_repos_mirror_keys.results | selectattr('item.name', 'equalto', item.0.item.name) | first).json.public_key | trim }}"
-    mirror_body: "{{ (mirror_pub.split())[0] ~ ' ' ~ (mirror_pub.split())[1] }}"
-    existing_bodies: >-
-      {{ (item.0.stdout | from_json) | map(attribute='key') | map('trim')
-         | map('regex_replace', '^(ssh-[^ ]+ [^ ]+).*$', '\\1') | list }}
-  when: mirror_body not in existing_bodies
-  changed_when: true
+  when: (mirror_pub.split())[1] not in item.0.stdout
+  register: gitlab_repos_github_key_added
+  failed_when: rc != 0 and 'key is already in use' not in stdout
+  changed_when: rc == 0
 
 # --- Jeton de push pour le poste : trousseau d'identifiants Git ------------------------------------------------
 
