@@ -947,6 +947,9 @@
     - (item.stdout | from_json).enabled | default(false) | bool
   changed_when: true
 
+- name: Préparer les projets pour les modèles CI (jeton de release, variables, accès au dépôt de modèles)
+  ansible.builtin.import_tasks: release.yml
+
 # Sans copie déclarée, rien à faire : include (et non import) pour que la condition saute tout le fichier.
 - name: Copier les dépôts GitHub en lecture dans GitLab
   ansible.builtin.include_tasks: copies.yml
