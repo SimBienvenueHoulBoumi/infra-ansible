@@ -10,17 +10,25 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
 - GitLab devzone local (`gitlab_host`), reparti de zéro : l'ancien GitLab n'est pas restauré.
 - Seulement les 3 dépôts privés : devzone-probes, devzone-agent, devzone-org-operator.
 - On ne pousse plus vers GitHub à la main : GitLab recopie vers GitHub.
+- Un GitLab installé par `site.yml` est seulement configuré, sans ses dépôts personnels : les données de migration
+  vivent dans `vars/migration-gitlab.yml`, chargé seulement par `migrate-gitlab.yml`.
 
 ## Conception
 
 1. **Rôle Ansible `gitlab_repos`** (migration ponctuelle : `migrate-gitlab.yml`, hors `site.yml`, tag `gitlab_repos`),
    API GitLab avec `gitlab_api_token` :
-   - `migrate-gitlab.yml` (racine, `hosts: devzone`, mêmes `pre_tasks` que `site.yml` : chargement de
-     `vars/platform/<système>.yml` et vérification des variables utiles, sans `sudo_guard` ni `become`) joue le rôle ;
-     usage `ansible-playbook migrate-gitlab.yml`, une fois ; à relancer seulement pour renouveler le jeton de push
-     (expire après 364 jours). La migration est un événement, pas un état du poste : elle sort de `site.yml`.
+   - `migrate-gitlab.yml` (racine, `hosts: devzone`, `vars_files: vars/migration-gitlab.yml`, mêmes `pre_tasks` que
+     `site.yml` : chargement de `vars/platform/<système>.yml` et vérification des variables utiles, sans `sudo_guard`
+     ni `become`) joue le rôle ; usage `ansible-playbook migrate-gitlab.yml`, une fois ; à relancer seulement pour
+     renouveler le jeton de push (expire après 364 jours). La migration est un événement, pas un état du poste : elle
+     sort de `site.yml`, et un GitLab installé par `site.yml` est seulement configuré, sans ces dépôts personnels.
+   - **Variables propres à la migration** (`gitlab_repos_group`, `gitlab_repos`, `gitlab_repos_owner`,
+     `gitlab_repos_local_root`, et tout autre `gitlab_repos_*`) : hors de `inventory/group_vars/devzone/main.yml`,
+     dans `vars/migration-gitlab.yml` (données personnelles de migration, chargé uniquement par `migrate-gitlab.yml`,
+     jamais par `site.yml`).
    - groupe `devzone` (privé) ; projets privés `devzone-probes`, `devzone-agent`, `devzone-org-operator`
-     (liste `gitlab_repos` dans l'inventaire : nom + dépôt GitHub `owner/repo`), branche par défaut `develop` ;
+     (liste `gitlab_repos` dans `vars/migration-gitlab.yml` : nom + dépôt GitHub `owner/repo`), branche par défaut
+     `develop` ;
      la recherche de projet échappe le `/` du chemin en `%2F` (`urlencode` de Jinja n'encode pas `/`) ;
    - push mirror SSH `ssh://git@github.com/<owner>/<repo>.git`, `auth_method: ssh_public_key`,
      `only_protected_branches: false`, `keep_divergent_refs: false`, `enabled: false` à la création ; idempotent :
@@ -29,9 +37,9 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
      miroir par `kubernetes.core.k8s_exec` + `gitlab-rails runner` (`RemoteMirror.find(id).update!` seulement si
      différent), car l'API ignore `ssh_known_hosts` ; clé publique du miroir enregistrée comme deploy key en écriture
      sur GitHub avec `gh api repos/<owner>/<repo>/keys` (comparaison type + base64 sans commentaire) ;
-   - si `gitlab_repos_owner` (variable simple de l'inventaire, défaut `''`, nom d'utilisateur GitLab créé à sa 1re
-     connexion SSO) existe, il est Owner du groupe ; sinon un message dit de se connecter une fois puis de relancer
-     `migrate-gitlab.yml` ;
+   - si `gitlab_repos_owner` (`admin1` dans `vars/migration-gitlab.yml`, compte SSO Zitadel de l'utilisateur dans
+     GitLab créé à sa 1re connexion) existe, il est Owner du groupe ; sinon un message dit de se connecter une fois
+     puis de relancer `migrate-gitlab.yml` ;
    - jeton de push pour le poste : si `git config --global credential.helper` est défini, jeton d'accès de groupe
      (`poste-<hostname>`, scopes `read_repository`/`write_repository`, access_level 40, expiration aujourd'hui + 364
      jours) rangé par `git credential approve` (`no_log`). Idempotent : aucun changement si `git credential fill`

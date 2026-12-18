@@ -2,7 +2,9 @@
 
 Migration ponctuelle des dépôts privés vers le GitLab local (`gitlab_host`), jouée uniquement par
 `migrate-gitlab.yml` (le rôle n'est plus dans `site.yml`). Il crée le groupe `gitlab_repos_group` et les projets
-privés listés dans `gitlab_repos` (API `gitlab_api_token`), chacune des étapes étant idempotente.
+privés listés dans `gitlab_repos` (API `gitlab_api_token`), chacune des étapes étant idempotente. Ses variables sont
+des données personnelles de migration, rangées dans `vars/migration-gitlab.yml` et chargées seulement par ce
+playbook : un GitLab installé par `site.yml` est seulement configuré, sans ces dépôts.
 
 ## Comportement
 
@@ -42,13 +44,13 @@ privés listés dans `gitlab_repos` (API `gitlab_api_token`), chacune des étape
 4. **GitHub Actions** : désactivé (`gh api -X PUT repos/<github>/actions/permissions -F enabled=false`) seulement si
    `GET repos/<github>/actions/permissions` renvoie `enabled: true`.
 
-## Variables (inventaire)
+## Variables (`vars/migration-gitlab.yml`, jamais chargé par `site.yml`)
 
-| Variable | Rôle | Défaut |
+| Variable | Rôle | Valeur |
 |---|---|---|
-| `gitlab_repos_group` | Groupe GitLab (privé) | — |
-| `gitlab_repos` | Liste `{name, github: owner/repo}` des projets | — |
-| `gitlab_repos_owner` | Nom d'utilisateur GitLab à promouvoir Owner (optionnel) | `''` |
+| `gitlab_repos_group` | Groupe GitLab (privé) | `devzone` |
+| `gitlab_repos` | Liste `{name, github: owner/repo}` des projets | 3 dépôts privés |
+| `gitlab_repos_owner` | Compte SSO Zitadel promu Owner du groupe | `admin1` |
 | `gitlab_repos_local_root` | Racine des clones locaux à basculer vers GitLab (`''` pour ignorer l'étape) | `~/Documents/projets/infraAsCode` |
 
 ## Usage
