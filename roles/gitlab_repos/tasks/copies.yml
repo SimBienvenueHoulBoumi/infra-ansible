@@ -58,7 +58,10 @@
     gitlab_repos_copy_ci_content: |-
       # Copie en lecture : GitHub fait foi ; toute modification faite dans GitLab sur une branche existante sera écrasée.
       sync:
-        image: alpine/git:v2.47.2
+        # entrypoint vidé : l'image a « git » pour point d'entrée, ce qui empêcherait le runner de lancer le script
+        image:
+          name: alpine/git:v2.47.2
+          entrypoint: [""]
         variables:
           GIT_STRATEGY: none
         rules:
