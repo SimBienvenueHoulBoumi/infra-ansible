@@ -60,6 +60,8 @@ gitlab_runner_jobs_namespace: gitlab-jobs
 gitlab_runner_token_secret: gitlab-runner-token
 gitlab_runner_description: devzone-kubernetes
 gitlab_runner_concurrent: 2
+# Port des métriques Prometheus du runner (lues par la sonde runners)
+gitlab_runner_metrics_port: 9252
 # Conteneur de build d'un job (maximum par conteneur, appliqué aussi par le LimitRange)
 gitlab_runner_job_cpu_request: "500m"
 gitlab_runner_job_cpu_limit: "2"
@@ -547,6 +549,11 @@ probes_periodic: [cluster, reaper, http, load, nexususers]
 # Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
 # load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
 load_cpu_percent: 85
+# Sonde runners : service des métriques du runner (chart Helm), occupation au-delà de laquelle une place de plus est
+# proposée (pourcentage du temps où toutes les places sont prises, sur 24 h), passages minimum avant de proposer
+runners_service: gitlab-runner
+runners_busy_percent: 30
+runners_min_samples: 12
 load_memory_percent: 85
 load_max_pending_jobs: 2
 load_sustained: 3

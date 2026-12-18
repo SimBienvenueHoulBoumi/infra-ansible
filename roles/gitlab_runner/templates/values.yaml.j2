@@ -8,6 +8,15 @@ rbac:
 serviceAccount:
   create: true
   name: gitlab-runner
+# Métriques Prometheus du runner (limite, jobs en cours), exposées par un service interne : la sonde runners
+# les lit par l'API Kubernetes pour proposer le bon nombre de runners.
+metrics:
+  enabled: true
+  portName: metrics
+  port: {{ gitlab_runner_metrics_port }}
+service:
+  enabled: true
+  type: ClusterIP
 # Le gestionnaire du runner lui-même reste petit
 resources:
   requests: {cpu: 50m, memory: 64Mi}
