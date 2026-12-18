@@ -14,6 +14,10 @@ gitlab_repos:
   - { name: devzone-sentinel, github: SimBienvenueHoulBoumi/devzone-sentinel }
   # Modèles CI GitLab réutilisables (remplacent GitHub Actions) ; inclus par les autres projets.
   - { name: devzone-ci-templates, github: SimBienvenueHoulBoumi/devzone-ci-templates }
+  # Sans workflow GitHub : migration du code seule (2026-12-18).
+  - { name: devzone-argocd, github: SimBienvenueHoulBoumi/devzone-argocd }
+  - { name: platform, github: SimBienvenueHoulBoumi/platform }
+  - { name: platform-lab, github: SimBienvenueHoulBoumi/platform-lab }
 # Projet des modèles CI (nom dans gitlab_repos) : les autres projets y lisent le script de release.
 gitlab_repos_ci_templates: devzone-ci-templates
 # Copies de travail dans GitLab : GitHub reste la référence (jamais de push ni de miroir vers GitHub). Aucune à ce jour.
