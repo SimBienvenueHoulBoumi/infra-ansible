@@ -258,6 +258,7 @@
   loop_control:
     label: "{{ item.name }}"
   register: gitlab_repos_mirror_keys
+  no_log: true
 
 - name: Récupérer les clés d'hôte SSH de GitHub
   ansible.builtin.uri:
@@ -438,12 +439,15 @@
       not (gitlab_repos_poste_has_password | bool and gitlab_repos_poste_active_tokens | length > 0)
 
 - name: Ranger le jeton de push dans le trousseau d'identifiants Git
-  ansible.builtin.shell:
-    cmd: |
-      set -o pipefail
-      printf 'protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\npassword=%s\n\n' \
-        '{{ gitlab_repos_poste_token.json.token }}' | git credential approve
-    executable: /bin/sh
+  ansible.builtin.command:
+    argv:
+      - git
+      - credential
+      - approve
+    stdin: "protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\npassword={{ gitlab_repos_poste_token.json.token }}\n"
+    stdin_add_newline: true
+  environment:
+    GIT_ASKPASS: ""
   register: gitlab_repos_credential_approve
   changed_when: true
   no_log: true
