@@ -323,8 +323,9 @@
     mirror_pub: "{{ (gitlab_repos_mirror_keys.results | selectattr('item.name', 'equalto', item.0.item.name) | first).json.public_key | trim }}"
   when: (mirror_pub.split())[1] not in item.0.stdout
   register: gitlab_repos_github_key_added
-  failed_when: rc != 0 and 'key is already in use' not in stdout
-  changed_when: rc == 0
+  # Dans une boucle, le nom enregistré désigne le résultat de l'élément courant ; rc et stdout nus n'existent pas.
+  failed_when: gitlab_repos_github_key_added.rc != 0 and 'key is already in use' not in gitlab_repos_github_key_added.stdout
+  changed_when: gitlab_repos_github_key_added.rc == 0
 
 # --- Jeton de push pour le poste : trousseau d'identifiants Git ------------------------------------------------
 
