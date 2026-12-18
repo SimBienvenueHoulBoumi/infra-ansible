@@ -75,12 +75,14 @@ gitlab_runner_service_cpu_request: "100m"
 gitlab_runner_service_cpu_limit: "1"
 gitlab_runner_service_memory_request: "128Mi"
 gitlab_runner_service_memory_limit: "1Gi"
-# Enveloppe totale de tous les jobs (ResourceQuota)
+# Enveloppe totale de tous les jobs (ResourceQuota). Prévoir (concurrent + 1) pods : un pod qui se termine compte
+# encore dans le quota ; sans cette marge, le job suivant échoue en « exceeded quota » au lieu d'attendre.
+# Par pod : limites = job + helper (2,5 CPU, 3,25 Gi) ; demandes = 600m, 640Mi. Ici 3 pods.
 gitlab_runner_quota_pods: "10"
 gitlab_runner_quota_cpu_requests: "2"
 gitlab_runner_quota_memory_requests: "4Gi"
-gitlab_runner_quota_cpu_limits: "6"
-gitlab_runner_quota_memory_limits: "10Gi"
+gitlab_runner_quota_cpu_limits: "8"
+gitlab_runner_quota_memory_limits: "12Gi"
 # Priorité des jobs : sous la plateforme (0), sans préemption
 gitlab_runner_priority_class: gitlab-ci-jobs
 gitlab_runner_priority_value: -100
