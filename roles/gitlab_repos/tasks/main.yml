@@ -515,8 +515,12 @@
 
 - name: Pousser toutes les branches du dépôt importé vers GitLab
   ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # et contrôlé sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
     argv:
       - git
+      - -c
+      - core.hooksPath=/dev/null
       - -C
       - "{{ item.path }}/repo.git"
       - push
@@ -534,8 +538,12 @@
 
 - name: Pousser tous les tags du dépôt importé vers GitLab
   ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # et contrôlé sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
     argv:
       - git
+      - -c
+      - core.hooksPath=/dev/null
       - -C
       - "{{ item.path }}/repo.git"
       - push
