@@ -6,6 +6,13 @@ gitlab_repos:
   - { name: devzone-probes, github: SimBienvenueHoulBoumi/devzone-probes }
   - { name: devzone-agent, github: SimBienvenueHoulBoumi/devzone-agent }
   - { name: devzone-org-operator, github: SimBienvenueHoulBoumi/devzone-org-operator }
+# Copies de travail dans GitLab : GitHub reste la référence (jamais de push ni de miroir vers GitHub).
+gitlab_repos_copies:
+  - { name: devzone-sentinel, github: SimBienvenueHoulBoumi/devzone-sentinel }
+# Projet GitLab qui porte le pipeline planifié de copie GitHub -> GitLab.
+gitlab_repos_tools_project: outils
+# Planification horaire du pipeline de copie (cron GitLab).
+gitlab_repos_copy_schedule: "0 * * * *"
 # Compte SSO Zitadel de l'utilisateur dans GitLab, promu Owner du groupe.
 gitlab_repos_owner: admin1
 # Racine des clones locaux à basculer vers GitLab (origin GitLab, remote « github » conservé) ; vide = étape ignorée.
