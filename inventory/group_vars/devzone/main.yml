@@ -390,6 +390,8 @@ backups_volumes:
 
 # Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
 devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
+# La plateforme affiche "devzonectl ..." : le lien expose le binaire (compilé dans ~/.devzone/bin) sous son nom dans le PATH.
+devzonectl_link: "{{ tools_bin_dir }}/devzonectl"
 devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
 go_bin: "{{ tools_bin_dir }}/go"
 # Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil

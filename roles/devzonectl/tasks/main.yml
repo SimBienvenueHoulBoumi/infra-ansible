@@ -34,6 +34,28 @@
   changed_when: true
   when: not devzonectl_before.stat.exists or devzonectl_before.stat.checksum != devzonectl_after.stat.checksum
 
+- name: Créer le dossier des outils exposés dans le PATH
+  ansible.builtin.file:
+    path: "{{ tools_bin_dir }}"
+    state: directory
+    mode: "0755"
+
+- name: Exposer devzonectl dans le PATH
+  ansible.builtin.file:
+    src: "{{ devzonectl_bin }}"
+    dest: "{{ devzonectl_link }}"
+    state: link
+    force: true
+
+- name: Signaler que le dossier des outils n'est pas dans le PATH (Linux)
+  ansible.builtin.debug:
+    msg: >-
+      {{ tools_bin_dir }} n'est pas dans le PATH de cette session. Ouvre un nouveau terminal
+      ou ajoute ce dossier au PATH pour pouvoir lancer devzonectl par son nom.
+  when:
+    - ansible_facts['system'] == 'Linux'
+    - tools_bin_dir not in ansible_facts.env.PATH
+
 - name: Générer la configuration de devzonectl
   ansible.builtin.template:
     src: devzonectl.yaml.j2

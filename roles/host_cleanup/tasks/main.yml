@@ -52,5 +52,6 @@
     - "{{ probes_bin }}"
     - "{{ probes_config }}"
     - "{{ devzonectl_bin }}"
+    - "{{ devzonectl_link }}"
     - "{{ devzonectl_config }}"
     - "{{ autonomy_log_dir }}/health"
