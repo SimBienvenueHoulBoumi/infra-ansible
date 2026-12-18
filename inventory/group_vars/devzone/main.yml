@@ -498,7 +498,8 @@ argocd_gitlab_webhook_secret: "{{ vault_argocd_gitlab_webhook_secret }}"
 # groupe en lecture seule (modèle d'identifiants), et un webhook déclenche la synchronisation à chaque push.
 gitlab_deploy_group: deployments
 
-# Dépôts privés créés dans GitLab (rôle gitlab_repos) : GitHub sert de sauvegarde par push mirror.
+# Dépôts privés créés dans GitLab (rôle gitlab_repos, migration ponctuelle migrate-gitlab.yml) : GitHub sert de
+# sauvegarde par push mirror.
 gitlab_repos_group: devzone
 gitlab_repos:
   - { name: devzone-probes, github: SimBienvenueHoulBoumi/devzone-probes }
@@ -506,10 +507,8 @@ gitlab_repos:
   - { name: devzone-org-operator, github: SimBienvenueHoulBoumi/devzone-org-operator }
 # Nom d'utilisateur GitLab du propriétaire (créé à la 1re connexion SSO) ; vide = ignoré avec avertissement.
 gitlab_repos_owner: ""
-# Activation des push mirrors SSH vers GitHub : rester à false jusqu'à la fin de l'import, sinon un projet vide
-# effacerait les branches présentes sur GitHub. Passer à true après l'import (le miroir n'est activé que si le
-# projet GitLab a au moins une branche).
-gitlab_repos_mirror_enabled: false
+# Racine des clones locaux à basculer vers GitLab (origin GitLab, remote « github » conservé) ; vide = étape ignorée.
+gitlab_repos_local_root: "{{ ansible_facts['env']['HOME'] }}/Documents/projets/infraAsCode"
 # Intégration GitLab ↔ Nexus : variables CI/CD de l'instance (identifiants du compte CI masqués).
 gitlab_ci_variables:
   - { key: NEXUS_URL, value: "https://{{ nexus_host }}" }

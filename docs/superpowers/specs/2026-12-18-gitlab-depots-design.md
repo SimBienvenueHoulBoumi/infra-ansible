@@ -13,7 +13,12 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
 
 ## Conception
 
-1. **Rôle Ansible `gitlab_repos`** (site.yml, après `gitlab_runner`, tag `gitlab_repos`), API GitLab avec `gitlab_api_token` :
+1. **Rôle Ansible `gitlab_repos`** (migration ponctuelle : `migrate-gitlab.yml`, hors `site.yml`, tag `gitlab_repos`),
+   API GitLab avec `gitlab_api_token` :
+   - `migrate-gitlab.yml` (racine, `hosts: devzone`, mêmes `pre_tasks` que `site.yml` : chargement de
+     `vars/platform/<système>.yml` et vérification des variables utiles, sans `sudo_guard` ni `become`) joue le rôle ;
+     usage `ansible-playbook migrate-gitlab.yml`, une fois ; à relancer seulement pour renouveler le jeton de push
+     (expire après 364 jours). La migration est un événement, pas un état du poste : elle sort de `site.yml`.
    - groupe `devzone` (privé) ; projets privés `devzone-probes`, `devzone-agent`, `devzone-org-operator`
      (liste `gitlab_repos` dans l'inventaire : nom + dépôt GitHub `owner/repo`), branche par défaut `develop` ;
      la recherche de projet échappe le `/` du chemin en `%2F` (`urlencode` de Jinja n'encode pas `/`) ;
@@ -24,24 +29,41 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
      miroir par `kubernetes.core.k8s_exec` + `gitlab-rails runner` (`RemoteMirror.find(id).update!` seulement si
      différent), car l'API ignore `ssh_known_hosts` ; clé publique du miroir enregistrée comme deploy key en écriture
      sur GitHub avec `gh api repos/<owner>/<repo>/keys` (comparaison type + base64 sans commentaire) ;
-   - activation (`PUT enabled: true` puis `POST .../sync`) seulement si `gitlab_repos_mirror_enabled` (défaut `false`
-     dans l'inventaire : passer à `true` après l'import, sinon un projet vide effacerait les branches de GitHub) **et**
-     si le projet a au moins une branche ;
    - si `gitlab_repos_owner` (variable simple de l'inventaire, défaut `''`, nom d'utilisateur GitLab créé à sa 1re
      connexion SSO) existe, il est Owner du groupe ; sinon un message dit de se connecter une fois puis de relancer
-     `--tags gitlab_repos` ;
+     `migrate-gitlab.yml` ;
    - jeton de push pour le poste : si `git config --global credential.helper` est défini, jeton d'accès de groupe
      (`poste-<hostname>`, scopes `read_repository`/`write_repository`, access_level 40, expiration aujourd'hui + 364
      jours) rangé par `git credential approve` (`no_log`). Idempotent : aucun changement si `git credential fill`
      renvoie un mot de passe **et** qu'un jeton actif du même nom existe ; sinon révocation des jetons actifs de ce nom
-     puis création. Sans helper : message explicatif. Jamais de jeton dans un journal ou un fichier.
+     puis création. `git credential fill` est borné (`GIT_ASKPASS`/`SSH_ASKPASS` vidés, `-c core.askPass=`,
+     `GIT_TERMINAL_PROMPT=0`, `timeout: 20`) : un échec ou une expiration vaut absence d'identifiants. Sans helper :
+     message explicatif. Jamais de jeton dans un journal ou un fichier.
+   - **Migration**, chaque étape idempotente, dans cet ordre après l'existant :
+     - **a) Import** : pour chaque dépôt dont le projet GitLab a moins de branches que le dépôt GitHub
+       (`git ls-remote --heads git@github.com:<github>.git`), clone `--bare` dans un dossier temporaire
+       (`ansible.builtin.tempfile`), `git push --all` puis `git push --tags` vers
+       `https://devzone-git@<gitlab_host>/<groupe>/<nom>.git` (identifiant du trousseau via le helper Git,
+       `GIT_ASKPASS=""`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSL_CAINFO={{ certs_ca_file }}`), puis suppression du dossier.
+       Jamais `push --mirror` (il pousserait `refs/pull/*`).
+     - **b) Activation des miroirs** : `PUT enabled: true` puis `POST .../sync` seulement si le nombre de branches
+       GitLab est **≥** au nombre de branches GitHub (garde-fou : un projet incomplet effacerait des branches GitHub) ;
+       sinon échec explicite. Plus de variable `gitlab_repos_mirror_enabled` à basculer à la main.
+     - **c) Clones locaux** (`gitlab_repos_local_root`, `''` pour ignorer) : pour chaque dépôt dont
+       `<root>/<nom>/.git` existe, si `origin` pointe vers GitHub, le renommer `github` et ajouter
+       `origin = https://devzone-git@<gitlab_host>/<groupe>/<nom>.git` ; `git config http.https://<gitlab_host>/.sslCAInfo
+       <certs_ca_file>` dans le dépôt. Ne touche jamais aux branches ni au contenu ; idempotent (`origin` déjà GitLab
+       = rien à faire).
+     - **d) GitHub Actions** : désactivé (`gh api -X PUT repos/<github>/actions/permissions -F enabled=false`)
+       seulement si `GET repos/<github>/actions/permissions` renvoie `enabled: true`.
 2. **`.gitlab-ci.yml`** dans chaque dépôt : modèle repowarden inclus en `remote` depuis GitHub, épinglé sur le commit
    `b23ac03e4ca297fe5f1d3b00f42485f08bf577bf` (v4.19.3, comme les workflows GitHub), plus les tests du projet repris
    de `.github/workflows/ci.yml` (même version d'outils). Runner : `run_untagged: true`, pas de tag de job.
-3. **Poste** : `origin` → `https://<gitlab_host>/devzone/<repo>.git`, remote `github` gardé (lecture, secours).
-   Authentification : jeton d'accès de groupe créé par le rôle et rangé dans le trousseau Git (`devzone-git`), saisi
-   une seule fois.
-4. **GitHub Actions désactivé** sur ces 3 dépôts (sinon chaque recopie lance des jobs refusés pour facturation).
+3. **Poste** : `origin` → `https://<gitlab_host>/devzone/<repo>.git`, remote `github` gardé (lecture, secours), posés
+   par l'étape c) du rôle. Authentification : jeton d'accès de groupe créé par le rôle et rangé dans le trousseau Git
+   (`devzone-git`), saisi une seule fois.
+4. **GitHub Actions désactivé** sur ces 3 dépôts par l'étape d) du rôle (sinon chaque recopie lance des jobs refusés
+   pour facturation).
 
 ## Hors champ / conséquences acceptées
 
