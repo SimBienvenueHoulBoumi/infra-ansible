@@ -60,7 +60,8 @@
             --kubernetes-version={{ minikube_kubernetes_version }} \
             --container-runtime={{ minikube_container_runtime }}{% for opt in minikube_kubelet_extra %} \
             --extra-config={{ opt }}{% endfor %}
-      timeout: "{{ minikube_start_timeout }}"
+      # x2 : couvre l'attente du verrou (jusqu'à minikube_start_timeout) puis le démarrage (jusqu'à minikube_start_timeout).
+      timeout: "{{ (minikube_start_timeout | int) * 2 }}"
       register: minikube_start_result
       failed_when: minikube_start_result.rc not in [0, 99]
       changed_when: minikube_start_result.rc == 0
@@ -68,7 +69,7 @@
     - name: Expliquer l'échec du démarrage
       ansible.builtin.fail:
         msg:
-          - "minikube start a échoué, ou a dépassé {{ minikube_start_timeout }} s (voir le message de la tâche précédente)."
+          - "minikube start a échoué, ou a dépassé {{ (minikube_start_timeout | int) * 2 }} s (attente du verrou + démarrage ; voir la tâche précédente)."
           - "Délai de verrou dépassé : une autre action cluster tient le verrou (sonde ou autre playbook)."
           - "Avant de relancer : minikube delete -p {{ minikube_profile }} (la VM à moitié créée est conservée)."
           - "macOS : vérifier que qemu est installé (brew list qemu) ; Linux : que Docker répond (docker info)."
