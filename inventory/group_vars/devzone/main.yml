@@ -526,6 +526,15 @@ probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
 # Verrou partagé cluster (sonde devzone-probes et Ansible) : un seul start/delete à la fois, quel que soit le lanceur.
 processes_lock_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/locks"
 processes_cluster_lock: "{{ processes_lock_dir }}/cluster.lock"
+# Agents devzone attendus (tout le reste aux préfixes gérés est un intrus ou un orphelin).
+processes_expected:
+  - "{{ healthcheck_label }}"
+  - "{{ backups_label }}"
+  - "{{ portforward_label }}"
+  - "{{ access_tunnel_label }}"
+processes_prefixes:
+  - dev.devzone.
+  - devzone-ports-workspace-
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
 # écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git
