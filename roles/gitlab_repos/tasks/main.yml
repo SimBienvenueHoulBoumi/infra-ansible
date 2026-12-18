@@ -587,6 +587,125 @@
   changed_when: true
   no_log: true
 
+# --- (e) Releases GitHub : importer les notes sur les tags déjà présents dans GitLab -----------------------------
+# Les tags sont importés par (a) ; une release GitLab n'est créée que si le tag existe et qu'aucune release du même
+# tag_name n'existe déjà (idempotent).
+
+- name: Lister les releases de chaque dépôt GitHub
+  ansible.builtin.command:
+    argv:
+      - gh
+      - release
+      - list
+      - -R
+      - "{{ item.github }}"
+      - --json
+      - tagName,name,isPrerelease,isDraft
+      - --limit
+      - "200"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_github_releases
+  changed_when: false
+
+- name: Lire les releases GitLab existantes de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/releases?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_gitlab_releases
+  no_log: true
+
+- name: Lire les tags GitLab existants de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/tags?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_gitlab_tags
+  no_log: true
+
+- name: Construire la liste des releases GitHub absentes de GitLab
+  ansible.builtin.set_fact:
+    gitlab_repos_releases_to_import: "{{ (gitlab_repos_releases_to_import | default([])) + importable }}"
+    gitlab_repos_releases_ignored: "{{ (gitlab_repos_releases_ignored | default([])) + ignored }}"
+  vars:
+    project: >-
+      {{ gitlab_repos_projects | selectattr('name', 'equalto', item.item.name) | first }}
+    gitlab_releases: >-
+      {{ (gitlab_repos_gitlab_releases.results
+          | selectattr('item.id', 'equalto', project.id) | first).json | default([]) }}
+    gitlab_tags: >-
+      {{ (gitlab_repos_gitlab_tags.results
+          | selectattr('item.id', 'equalto', project.id) | first).json | default([]) }}
+    project_vars:
+      project_name: "{{ project.name }}"
+      project_id: "{{ project.id }}"
+      github: "{{ project.github }}"
+    github_releases: >-
+      {{ (item.stdout | from_json)
+         | selectattr('isDraft', 'equalto', false)
+         | rejectattr('tagName', 'in', gitlab_releases | map(attribute='tag_name') | list)
+         | map('combine', project_vars) | list }}
+    tag_names: "{{ gitlab_tags | map(attribute='name') | list }}"
+    importable: "{{ github_releases | selectattr('tagName', 'in', tag_names) | list }}"
+    ignored: "{{ github_releases | rejectattr('tagName', 'in', tag_names) | list }}"
+  loop: "{{ gitlab_repos_github_releases.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Signaler les releases GitHub dont le tag manque dans GitLab
+  ansible.builtin.debug:
+    msg: >-
+      Release GitHub {{ item.tagName }} de {{ item.github }} ignorée :
+      le tag n'existe pas dans le projet GitLab {{ item.project_name }}.
+  loop: "{{ gitlab_repos_releases_ignored | default([]) }}"
+  loop_control:
+    label: "{{ item.project_name }} {{ item.tagName }}"
+
+- name: Lire la note de chaque release GitHub à importer
+  ansible.builtin.command:
+    argv:
+      - gh
+      - release
+      - view
+      - "{{ item.tagName }}"
+      - -R
+      - "{{ item.github }}"
+      - --json
+      - body
+      - -q
+      - .body
+  loop: "{{ gitlab_repos_releases_to_import | default([]) }}"
+  loop_control:
+    label: "{{ item.project_name }} {{ item.tagName }}"
+  register: gitlab_repos_github_release_notes
+  changed_when: false
+
+- name: Créer les releases manquantes dans GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.project_id }}/releases"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      tag_name: "{{ item.item.tagName }}"
+      name: "{{ item.item.name }}"
+      description: "{{ item.stdout | trim }}\n\nImportée de GitHub"
+    status_code: [201]
+  loop: "{{ gitlab_repos_github_release_notes.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.project_name }} {{ item.item.tagName }}"
+  changed_when: true
+  no_log: true
+
 - name: Construire la liste des miroirs avec le nombre de branches GitLab et GitHub
   ansible.builtin.set_fact:
     gitlab_repos_mirror_checks: "{{ (gitlab_repos_mirror_checks | default([])) + [entry] }}"

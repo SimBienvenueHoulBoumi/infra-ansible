@@ -35,14 +35,21 @@ playbook : un GitLab installé par `site.yml` est seulement configuré, sans ces
    `https://devzone-git@<gitlab_host>/<groupe>/<nom>.git` (identifiant du trousseau via le helper Git,
    `GIT_ASKPASS=""`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSL_CAINFO` = `certs_ca_file`), puis suppression du dossier.
    Jamais `push --mirror` (il pousserait `refs/pull/*`).
-2. **Activation des miroirs** : `PUT enabled: true` puis `POST .../sync` seulement si le nombre de branches GitLab est
+2. **Releases GitHub** : pour chaque dépôt, `gh release list -R <github> --json
+   tagName,name,isPrerelease,isDraft --limit 200` ; les brouillons sont ignorés. Les releases GitLab existantes
+   sont lues (`GET /projects/:id/releases?per_page=100`). Pour chaque release GitHub absente (comparaison sur
+   `tag_name`) dont le tag existe dans GitLab, la note est lue (`gh release view <tag> -R <github> --json body -q
+   .body`) puis la release est créée (`POST /projects/:id/releases` avec `tag_name`, `name`, `description` = note +
+   ligne finale `Importée de GitHub`). Si le tag manque dans GitLab, un `debug` signale l'ignorance. Idempotent
+   (une release GitLab du même `tag_name` n'est jamais recréée) ; `no_log` sur les appels API.
+3. **Activation des miroirs** : `PUT enabled: true` puis `POST .../sync` seulement si le nombre de branches GitLab est
    **≥** au nombre de branches GitHub (garde-fou : un projet incomplet effacerait des branches GitHub) ; sinon échec
    explicite. Plus de variable à basculer à la main.
-3. **Clones locaux** (`gitlab_repos_local_root`) : pour chaque dépôt dont `<root>/<nom>/.git` existe, si `origin`
+4. **Clones locaux** (`gitlab_repos_local_root`) : pour chaque dépôt dont `<root>/<nom>/.git` existe, si `origin`
    pointe vers GitHub, le renommer `github` et ajouter `origin = https://devzone-git@<gitlab_host>/<groupe>/<nom>.git` ;
    puis `git config http.https://<gitlab_host>/.sslCAInfo <certs_ca_file>` dans le dépôt. Ne touche jamais aux branches
    ni au contenu ; idempotent (un `origin` déjà GitLab n'est pas modifié).
-4. **GitHub Actions** : désactivé (`gh api -X PUT repos/<github>/actions/permissions -F enabled=false`) seulement si
+5. **GitHub Actions** : désactivé (`gh api -X PUT repos/<github>/actions/permissions -F enabled=false`) seulement si
    `GET repos/<github>/actions/permissions` renvoie `enabled: true`.
 
 ## Variables (`vars/migration-gitlab.yml`, jamais chargé par `site.yml`)

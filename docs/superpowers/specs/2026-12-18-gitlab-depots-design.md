@@ -55,6 +55,14 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
        `https://devzone-git@<gitlab_host>/<groupe>/<nom>.git` (identifiant du trousseau via le helper Git,
        `GIT_ASKPASS=""`, `GIT_TERMINAL_PROMPT=0`, `GIT_SSL_CAINFO={{ certs_ca_file }}`), puis suppression du dossier.
        Jamais `push --mirror` (il pousserait `refs/pull/*`).
+     - **Releases GitHub (après l'import, avant b)** : pour chaque dépôt, `gh release list -R <github> --json
+       tagName,name,isPrerelease,isDraft --limit 200` (changed_when: false), les brouillons sont ignorés ; releases
+       GitLab existantes lues par `GET /projects/:id/releases?per_page=100`, tags GitLab lus par
+       `GET /projects/:id/repository/tags?per_page=100`. Pour chaque release GitHub absente (comparaison sur
+       `tag_name`) dont le tag existe dans GitLab, la note est lue par `gh release view <tag> -R <github> --json
+       body -q .body` puis créée par `POST /projects/:id/releases` (`tag_name`, `name`, `description` = note + ligne
+       finale `Importée de GitHub`, `status_code: [201]`) ; si le tag manque dans GitLab, un `debug` le signale.
+       Idempotent (`no_log` sur les appels API).
      - **b) Activation des miroirs** : `PUT enabled: true` puis `POST .../sync` seulement si le nombre de branches
        GitLab est **≥** au nombre de branches GitHub (garde-fou : un projet incomplet effacerait des branches GitHub) ;
        sinon échec explicite. Plus de variable `gitlab_repos_mirror_enabled` à basculer à la main.
@@ -76,7 +84,9 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
 
 ## Hors champ / conséquences acceptées
 
-- Releases automatiques (préversions, PR de livraison, tags) et tickets repowarden : GitHub seulement ; sur ces
-  3 dépôts, tags posés à la main (sur GitLab, recopiés vers GitHub).
+- Releases automatiques (préversions, PR de livraison, tags) : GitHub reste la source ; sur ces 3 dépôts, tags
+  posés à la main (sur GitLab, recopiés vers GitHub). Les notes des releases GitHub sont importées vers GitLab par
+  le rôle (relancer `migrate-gitlab.yml` pour importer d'éventuelles releases manquantes) ; tickets repowarden :
+  GitHub seulement.
 - PR GitHub ouvertes (#36, #37 probes ; #5 agent ; #25 operator) : les branches sont poussées sur GitLab ; ces PR
   sont fermées côté GitHub une fois les MR ouvertes sur GitLab.
