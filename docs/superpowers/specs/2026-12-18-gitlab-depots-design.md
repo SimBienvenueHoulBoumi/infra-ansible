@@ -1,9 +1,12 @@
-# Dépôts privés sur le GitLab devzone, GitHub en sauvegarde
+# Dépôts privés sur le GitLab devzone, GitHub dépôt de référence en ligne
 
 ## Pourquoi
 
 Les minutes GitHub Actions des dépôts privés sont bloquées (facturation). Le GitLab devzone a un runner local :
-la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog), alimentée par GitLab.
+la CI y est illimitée. GitHub reste le dépôt de référence en ligne (hors machine : code, historique, tags,
+releases, backlog), alimenté par GitLab ; GitHub Actions y est seulement désactivé pour éviter des jobs refusés.
+Les PR GitHub ne sont pas fermées à la main : une MR fusionnée dans GitLab est recopiée sur GitHub, qui marque
+la PR correspondante comme fusionnée.
 
 ## Décisions (utilisateur)
 
