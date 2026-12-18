@@ -629,8 +629,10 @@
     label: "{{ item.name }}"
   when: not (item.enabled | bool)
   changed_when: true
+  register: gitlab_repos_mirror_activated
   no_log: true
 
+# Seulement les miroirs réellement activés par la tâche précédente (non ignorés et changés) : pas de resync inutile.
 - name: Déclencher une synchronisation du miroir après activation
   ansible.builtin.uri:
     url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.project_id }}/remote_mirrors/{{ item.mirror_id }}/sync"
@@ -638,7 +640,10 @@
     headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
     ca_path: "{{ certs_ca_file }}"
     status_code: [200, 201, 204]
-  loop: "{{ gitlab_repos_mirror_checks }}"
+  loop: >-
+    {{ gitlab_repos_mirror_activated.results | default([])
+       | rejectattr('skipped', 'defined')
+       | selectattr('changed') | map(attribute='item') | list }}
   loop_control:
     label: "{{ item.name }}"
   when: (item.gitlab_branches | int) >= (item.github_branches | int)
