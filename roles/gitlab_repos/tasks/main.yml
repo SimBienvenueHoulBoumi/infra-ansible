@@ -281,7 +281,8 @@
     container: gitlab
     command: >-
       gitlab-rails runner
-      "m = RemoteMirror.find({{ item.mirror_id }}); desired = {{ gitlab_repos_github_known_hosts | to_json }};
+      "require 'base64'; m = RemoteMirror.find({{ item.mirror_id }});
+       desired = Base64.strict_decode64('{{ gitlab_repos_github_known_hosts | b64encode }}');
        if m.ssh_known_hosts.to_s == desired; puts 'identique';
        else m.update!(ssh_known_hosts: desired); puts 'maj'; end"
   loop: "{{ gitlab_repos_ssh_mirrors }}"
@@ -388,19 +389,36 @@
       `ansible-playbook site.yml -K --tags gitlab_repos`. Le jeton n'est jamais écrit dans un fichier du dépôt.
   when: gitlab_repos_credential_helper.stdout | trim | length == 0
 
+- name: Considérer par défaut l'absence d'identifiants GitLab dans le trousseau
+  ansible.builtin.set_fact:
+    gitlab_repos_credential_fill: {}
+
+# GIT_ASKPASS/SSH_ASKPASS vidés et core.askPass neutralisé : aucun gestionnaire graphique ni invite de terminal
+# (VS Code) ne peut s'ouvrir et bloquer la tâche ; GIT_TERMINAL_PROMPT=0 interdit la saisie, timeout borne l'attente.
 - name: Vérifier si des identifiants GitLab existent déjà dans le trousseau
-  ansible.builtin.shell:
-    cmd: |
-      set -o pipefail
-      printf 'protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\n\n' | git credential fill
-    executable: /bin/sh
-  environment:
-    GIT_TERMINAL_PROMPT: "0"
-  register: gitlab_repos_credential_fill
-  changed_when: false
-  failed_when: false
-  no_log: true
   when: gitlab_repos_credential_helper.stdout | trim | length > 0
+  block:
+    - name: Interroger le trousseau d'identifiants GitLab
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          printf 'protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\n\n' \
+            | git -c core.askPass= credential fill
+        executable: /bin/sh
+      environment:
+        GIT_ASKPASS: ""
+        SSH_ASKPASS: ""
+        GIT_TERMINAL_PROMPT: "0"
+      timeout: 20
+      register: gitlab_repos_credential_fill
+      changed_when: false
+      failed_when: false
+      no_log: true
+  rescue:
+    - name: Retenir l'absence d'identifiants GitLab (expiration de git credential fill)
+      ansible.builtin.set_fact:
+        gitlab_repos_credential_fill: {}
+      no_log: true
 
 - name: Lister les jetons d'accès du groupe devzone
   ansible.builtin.uri:
@@ -415,8 +433,8 @@
   ansible.builtin.set_fact:
     gitlab_repos_poste_token_name: "poste-{{ ansible_facts.hostname }}"
     gitlab_repos_poste_has_password: >-
-      {{ gitlab_repos_credential_fill.rc == 0
-         and (gitlab_repos_credential_fill.stdout | regex_search('^password=', multiline=True) is not none) }}
+      {{ ((gitlab_repos_credential_fill.rc | default(1)) == 0)
+         and (((gitlab_repos_credential_fill.stdout | default('')) | regex_search('^password=', multiline=True)) is not none) }}
     gitlab_repos_poste_active_tokens: >-
       {{ (gitlab_repos_group_tokens.json | default([]))
          | selectattr('name', 'equalto', 'poste-' ~ ansible_facts.hostname)
