@@ -34,11 +34,13 @@
   changed_when: true
   when: not devzonectl_before.stat.exists or devzonectl_before.stat.checksum != devzonectl_after.stat.checksum
 
+# Sur macOS, tools_bin_dir est /opt/homebrew/bin (géré par Homebrew) : ne pas en modifier les permissions.
 - name: Créer le dossier des outils exposés dans le PATH
   ansible.builtin.file:
     path: "{{ tools_bin_dir }}"
     state: directory
     mode: "0755"
+  when: ansible_facts['system'] == 'Linux'
 
 - name: Exposer devzonectl dans le PATH
   ansible.builtin.file:
