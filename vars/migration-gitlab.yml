@@ -8,9 +8,11 @@ gitlab_repos:
   - { name: devzone-probes, github: SimBienvenueHoulBoumi/devzone-probes }
   - { name: devzone-agent, github: SimBienvenueHoulBoumi/devzone-agent }
   - { name: devzone-org-operator, github: SimBienvenueHoulBoumi/devzone-org-operator }
-# Copies de travail dans GitLab : GitHub reste la référence (jamais de push ni de miroir vers GitHub).
-gitlab_repos_copies:
+  # Migré le 2026-12-18 (ancienne copie planifiée convertie) ; sur GitHub, les règles repowarden laissent passer la
+  # clé de déploiement de la recopie (exception DeployKey), GitHub n'étant plus que la sauvegarde.
   - { name: devzone-sentinel, github: SimBienvenueHoulBoumi/devzone-sentinel }
+# Copies de travail dans GitLab : GitHub reste la référence (jamais de push ni de miroir vers GitHub). Aucune à ce jour.
+gitlab_repos_copies: []
 # Projet GitLab qui porte le pipeline planifié de copie GitHub -> GitLab.
 gitlab_repos_tools_project: outils
 # Planification horaire du pipeline de copie (cron GitLab).

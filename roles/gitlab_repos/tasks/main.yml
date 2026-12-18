@@ -947,5 +947,7 @@
     - (item.stdout | from_json).enabled | default(false) | bool
   changed_when: true
 
+# Sans copie déclarée, rien à faire : include (et non import) pour que la condition saute tout le fichier.
 - name: Copier les dépôts GitHub en lecture dans GitLab
-  ansible.builtin.import_tasks: copies.yml
+  ansible.builtin.include_tasks: copies.yml
+  when: gitlab_repos_copies | default([]) | length > 0
