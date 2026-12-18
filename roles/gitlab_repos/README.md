@@ -52,12 +52,44 @@ playbook : un GitLab installé par `site.yml` est seulement configuré, sans ces
 5. **GitHub Actions** : désactivé (`gh api -X PUT repos/<github>/actions/permissions -F enabled=false`) seulement si
    `GET repos/<github>/actions/permissions` renvoie `enabled: true`.
 
+### Copies de travail (GitHub fait foi)
+
+`copies.yml` (inclus en fin de `main.yml`) crée dans GitLab des copies de travail de dépôts dont GitHub reste la
+référence : aucun miroir, deploy key, Actions ni release n'est touché sur GitHub. GitLab CE n'ayant pas le pull mirror
+(Premium), un pipeline planifié recopie GitHub vers GitLab.
+
+- Projet `{{ gitlab_repos_group }}/{{ gitlab_repos_tools_project }}` (privé, `outils`) : un seul fichier
+  `sync-github.yml` sur `main`, créé ou mis à jour par l'API `repository/files` seulement si le contenu diffère. Le job
+  `sync` (`alpine/git:v2.47.2`, `GIT_STRATEGY: none`) ne s'exécute que pour `$CI_PIPELINE_SOURCE` `schedule`, `web` ou
+  `api` : clone `--mirror` de `https://github.com/$GITHUB_REPO.git`, puis `git push --force --prune` vers
+  `https://oauth2:${SYNC_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${CI_PROJECT_PATH}.git` (`refs/heads/*` et
+  `refs/tags/*`, `GIT_SSL_CAINFO=$CI_SERVER_TLS_CA_FILE`). En tête, le commentaire rappelle que GitHub fait foi et que
+  toute modification faite dans GitLab sur une branche existante sera écrasée.
+- Pour chaque entrée de `gitlab_repos_copies` (`{name, github}`) : projet privé dans le groupe (recherche `%2F`),
+  `ci_config_path` = `sync-github.yml@{{ gitlab_repos_group }}/{{ gitlab_repos_tools_project }}` et
+  `auto_devops_enabled: false` (PUT seulement si différent), suppression de toutes les branches protégées
+  (`GET`/`DELETE /protected_branches`) pour que le `push --force` passe.
+- Jeton d'accès de projet `sync-github` (`write_repository`, `access_level: 40`, expiration +364 jours) créé seulement
+  s'il n'existe aucun jeton actif de ce nom ; la variable `SYNC_TOKEN` (`masked: true`, `protected: false`,
+  `raw: true`) est alors créée (`POST`) ou mise à jour (`PUT`). Si le jeton actif et la variable existent déjà, rien
+  n'est fait ; un jeton actif sans variable déclenche un message invitant à le révoquer puis relancer. Variable
+  `GITHUB_REPO` = `github` (non masquée), créée ou mise à jour si différente.
+- La ref `main` du planificateur doit exister : si la branche manque (projet vide), import initial comme pour la
+  migration (clone `--bare` de `https://github.com/<github>.git`, `git push --all` puis `--tags` vers GitLab avec le
+  jeton du poste, `core.hooksPath=/dev/null`, CA locale), puis suppression du dossier temporaire.
+- Planification `description: sync-github`, cron `gitlab_repos_copy_schedule`, `ref: main`, `active: true`, créée
+  seulement si absente (`GET`/`POST /pipeline_schedules`) ; à sa création, une première exécution est lancée
+  (`POST /pipeline_schedules/:id/play`). Toutes les tâches portant un jeton sont en `no_log: true`.
+
 ## Variables (`vars/migration-gitlab.yml`, jamais chargé par `site.yml`)
 
 | Variable | Rôle | Valeur |
 |---|---|---|
 | `gitlab_repos_group` | Groupe GitLab (privé) | `devzone` |
 | `gitlab_repos` | Liste `{name, github: owner/repo}` des projets | 3 dépôts privés |
+| `gitlab_repos_copies` | Liste `{name, github: owner/repo}` des copies de travail (GitHub fait foi) | `devzone-sentinel` |
+| `gitlab_repos_tools_project` | Projet GitLab portant le pipeline planifié de copie | `outils` |
+| `gitlab_repos_copy_schedule` | Cron de la planification `sync-github` | `0 * * * *` |
 | `gitlab_repos_owner` | Compte SSO Zitadel promu Owner du groupe | `admin1` |
 | `gitlab_repos_local_root` | Racine des clones locaux à basculer vers GitLab (`''` pour ignorer l'étape) | `~/Documents/projets/infraAsCode` |
 

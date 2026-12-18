@@ -82,6 +82,41 @@ la CI y est illimitée. GitHub reste la copie hors machine (sauvegarde, backlog)
 4. **GitHub Actions désactivé** sur ces 3 dépôts par l'étape d) du rôle (sinon chaque recopie lance des jobs refusés
    pour facturation).
 
+## Copies de travail (GitHub fait foi)
+
+`devzone-sentinel` (public sur GitHub, branches protégées, releases par GitHub Actions) devient une **copie de travail
+dans GitLab** : GitHub reste la référence, on ne touche jamais à GitHub pour ce dépôt (ni miroir push, ni deploy key,
+ni Actions, ni releases). GitLab CE n'ayant pas le pull mirror (Premium), la copie est entretenue par un pipeline
+planifié. Implémenté dans `roles/gitlab_repos/tasks/copies.yml`, inclus en fin de `main.yml`, piloté par
+`vars/migration-gitlab.yml` (`gitlab_repos_copies`, `gitlab_repos_tools_project: outils`,
+`gitlab_repos_copy_schedule: '0 * * * *'`).
+
+- **Projet outils** `{{ gitlab_repos_group }}/{{ gitlab_repos_tools_project }}` (privé), un seul fichier
+  `sync-github.yml` sur `main`, créé ou mis à jour par l'API `repository/files` seulement si le contenu diffère. Le job
+  `sync` (`image: alpine/git:v2.47.2`, `GIT_STRATEGY: none`, `rules` limitées à `$CI_PIPELINE_SOURCE == "schedule"`,
+  `"web"` ou `"api"`) clone `--mirror` `https://github.com/$GITHUB_REPO.git` dans `src.git`, puis pousse avec
+  `git push --force --prune "https://oauth2:${SYNC_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${CI_PROJECT_PATH}.git"
+  'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'` et `GIT_SSL_CAINFO=$CI_SERVER_TLS_CA_FILE`. Le commentaire en
+  tête rappelle : copie en lecture, GitHub fait foi, toute modification faite dans GitLab sur une branche existante
+  sera écrasée.
+- **Chaque copie** (`{name, github}` dans `gitlab_repos_copies`) : projet privé dans le groupe (recherche `%2F` comme
+  le reste du rôle), `ci_config_path: sync-github.yml@{{ gitlab_repos_group }}/{{ gitlab_repos_tools_project }}` et
+  `auto_devops_enabled: false` (PUT seulement si différent), déprotection de toutes les branches protégées
+  (`GET`/`DELETE /protected_branches`) pour que le `push --force` passe.
+- **Jeton et variables** : jeton d'accès de projet `sync-github` (`scopes: [write_repository]`, `access_level: 40`,
+  expiration +364 jours) créé seulement s'il n'existe pas de jeton actif de ce nom ; variable CI `SYNC_TOKEN`
+  (`masked: true`, `protected: false`, `raw: true`) créée (`POST`) ou mise à jour (`PUT`) avec ce jeton ; si le jeton
+  existe déjà et que la variable existe, rien n'est fait (un jeton actif sans variable est signalé). Variable
+  `GITHUB_REPO` = `<github>` (non masquée), créée ou mise à jour si différente. Toutes les tâches portant un jeton sont
+  en `no_log: true`.
+- **Ref `main` et import initial** : la ref du planificateur doit exister ; si le projet copie est vide (branche `main`
+  absente), import unique comme pour les dépôts migrés (clone `--bare` de `https://github.com/<github>.git`,
+  `git push --all` puis `git push --tags` vers GitLab avec le jeton du poste, `core.hooksPath=/dev/null`, CA locale),
+  puis suppression du dossier temporaire. La planification sur `main` maintient ensuite la copie.
+- **Planification** : `GET/POST /pipeline_schedules`, `description: sync-github`, `cron: gitlab_repos_copy_schedule`,
+  `ref: main`, `active: true`, créée seulement si absente ; à la création, première exécution
+  (`POST /pipeline_schedules/:id/play`). Idempotent.
+
 ## Hors champ / conséquences acceptées
 
 - Releases automatiques (préversions, PR de livraison, tags) : GitHub reste la source ; sur ces 3 dépôts, tags
