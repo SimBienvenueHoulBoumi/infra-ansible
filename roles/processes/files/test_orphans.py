@@ -10,9 +10,12 @@ from pathlib import Path
 SCRIPT = Path(__file__).with_name("orphans.py")
 
 
-def run(agents):
+def run(agents, fmt=None):
+    argv = [sys.executable, "-I", str(SCRIPT), "--agents", json.dumps(agents)]
+    if fmt is not None:
+        argv.extend(["--format", fmt])
     result = subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), "--agents", json.dumps(agents)],
+        argv,
         check=True,
         capture_output=True,
         text=True,
@@ -55,6 +58,58 @@ class TestOrphans(unittest.TestCase):
         self.assertEqual(out["remove"], [])
         self.assertEqual(len(out["keep_warn"]), 1)
         self.assertEqual(out["keep_warn"][0]["label"], "devzone-ports-workspace-d")
+
+
+class TestOrphansExtraction(unittest.TestCase):
+    def test_launchctl_chemin_avec_espaces(self):
+        with tempfile.TemporaryDirectory(prefix="Mes Projets ") as d:
+            raw = (
+                "environment = {\n\tDEVZONE_PORTS_WORKSPACE_DIR => "
+                + d
+                + "\n\tPATH => /usr/bin:/bin\n}\n"
+            )
+            out = run(
+                [{"label": "devzone-ports-workspace-sp", "raw": raw}], fmt="launchctl"
+            )
+        self.assertEqual(out["remove"], [])
+        self.assertEqual(out["keep_warn"], [])
+
+    def test_systemd_chemin_avec_espaces(self):
+        with tempfile.TemporaryDirectory(prefix="Mes Projets ") as d:
+            raw = 'PATH=/usr/bin DEVZONE_PORTS_WORKSPACE_DIR="' + d + '" HOME=/home/x'
+            out = run(
+                [{"label": "devzone-ports-workspace-sp", "raw": raw}], fmt="systemd"
+            )
+        self.assertEqual(out["remove"], [])
+        self.assertEqual(out["keep_warn"], [])
+
+    def test_chemin_simple(self):
+        with tempfile.TemporaryDirectory() as d:
+            raw = "environment = {\n\tDEVZONE_PORTS_WORKSPACE_DIR => " + d + "\n}\n"
+            out = run(
+                [{"label": "devzone-ports-workspace-simple", "raw": raw}],
+                fmt="launchctl",
+            )
+        self.assertEqual(out["remove"], [])
+        self.assertEqual(out["keep_warn"], [])
+
+    def test_variable_absente_conserve_avec_avertissement(self):
+        raw = "environment = {\n\tPATH => /usr/bin:/bin\n}\n"
+        out = run(
+            [{"label": "devzone-ports-workspace-novar", "raw": raw}], fmt="launchctl"
+        )
+        self.assertEqual(out["remove"], [])
+        self.assertEqual(len(out["keep_warn"]), 1)
+        self.assertEqual(out["keep_warn"][0]["label"], "devzone-ports-workspace-novar")
+        self.assertIn("DEVZONE_PORTS_WORKSPACE_DIR", out["keep_warn"][0]["reason"])
+
+    def test_sortie_vide_agent_non_charge_conserve(self):
+        out = run(
+            [{"label": "devzone-ports-workspace-empty", "raw": ""}], fmt="launchctl"
+        )
+        self.assertEqual(out["remove"], [])
+        self.assertEqual(len(out["keep_warn"]), 1)
+        self.assertEqual(out["keep_warn"][0]["label"], "devzone-ports-workspace-empty")
 
 
 if __name__ == "__main__":

@@ -532,9 +532,6 @@ processes_expected:
   - "{{ backups_label }}"
   - "{{ portforward_label }}"
   - "{{ access_tunnel_label }}"
-processes_prefixes:
-  - dev.devzone.
-  - devzone-ports-workspace-
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
 # écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git

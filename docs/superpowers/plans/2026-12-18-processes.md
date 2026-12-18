@@ -129,7 +129,7 @@
 - `files/orphans.py` : `python3 orphans.py --agents <json>` lit `[{"label","workspace_dir"}]`, écrit `{"remove":[labels], "keep_warn":[{"label","reason"}]}`. Règles : dossier existant → rien ; dossier absent mais sous un point de montage absent (`/Volumes/<x>`, `/media/<x>/<y>`, `/mnt/<x>`) → `keep_warn` ; variable absente → `keep_warn` ; sinon `remove`.
 
 - [ ] **Step 1: tests `test_orphans.py`** (unittest, `python3 -I`) : dossier existant → ni remove ni warn ; dossier supprimé sous `tmp` → remove ; `/Volumes/absent-xyz/projet` → keep_warn « volume démonté » ; `workspace_dir` vide → keep_warn.
-- [ ] **Step 2:** `python3 -I -m unittest roles/processes/files/test_orphans.py` → échec ; implémenter ; → PASS.
+- [ ] **Step 2:** `python3 -I roles/processes/files/test_orphans.py` → échec ; implémenter ; → PASS.
 - [ ] **Step 3:** `Darwin.yml` : lister (`launchctl list`, `ls autonomy_agents_dir`, et en become `launchctl list` + `/Library/LaunchDaemons`) les labels aux préfixes gérés ; intrus `dev.devzone.*` ∉ `processes_expected` → `background_service` absent ; pour `devzone-ports-workspace-*`, extraire `DEVZONE_PORTS_WORKSPACE_DIR` de `launchctl print gui/<uid>/<label>`, appeler `orphans.py`, bootout + supprimer le `.plist` des `remove`.
 - [ ] **Step 4:** `Linux.yml` : même logique avec `systemctl --user list-unit-files/list-units` et `systemctl show -p Environment` ; `systemctl --user disable --now` + suppression de l'unité.
 - [ ] **Step 5:** contrôle final : pour chaque label de `processes_expected`, fichier présent et chargé ; sinon `fail` listant les écarts et « lancer : ansible-playbook site.yml -K ». Puis `debug` du résumé (retirés, orphelins retirés, avertissements).

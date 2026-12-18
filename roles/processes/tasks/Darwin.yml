@@ -115,11 +115,7 @@
       {{ processes_workspace_agents | default([]) + [
         {
           'label': item.item,
-          'workspace_dir': (
-            item.stdout | default('')
-            | regex_findall('DEVZONE_PORTS_WORKSPACE_DIR\s*=>\s*([^\s}]+)')
-            | first | default('')
-          )
+          'raw': item.stdout | default('')
         }
       ] }}
   loop: "{{ processes_workspace_prints.results | default([]) }}"
@@ -132,6 +128,8 @@
       - python3
       - -I
       - "{{ role_path }}/files/orphans.py"
+      - --format
+      - launchctl
       - --agents
       - "{{ processes_workspace_agents | default([]) | to_json }}"
   register: processes_orphans_result
