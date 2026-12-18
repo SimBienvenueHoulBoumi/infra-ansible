@@ -60,6 +60,8 @@ gitlab_runner_jobs_namespace: gitlab-jobs
 gitlab_runner_token_secret: gitlab-runner-token
 gitlab_runner_description: devzone-kubernetes
 gitlab_runner_concurrent: 2
+# Port des métriques Prometheus du runner (lues par la sonde runners)
+gitlab_runner_metrics_port: 9252
 # Conteneur de build d'un job (maximum par conteneur, appliqué aussi par le LimitRange)
 gitlab_runner_job_cpu_request: "500m"
 gitlab_runner_job_cpu_limit: "2"
@@ -75,12 +77,14 @@ gitlab_runner_service_cpu_request: "100m"
 gitlab_runner_service_cpu_limit: "1"
 gitlab_runner_service_memory_request: "128Mi"
 gitlab_runner_service_memory_limit: "1Gi"
-# Enveloppe totale de tous les jobs (ResourceQuota)
+# Enveloppe totale de tous les jobs (ResourceQuota). Prévoir (concurrent + 1) pods : un pod qui se termine compte
+# encore dans le quota ; sans cette marge, le job suivant échoue en « exceeded quota » au lieu d'attendre.
+# Par pod : limites = job + helper (2,5 CPU, 3,25 Gi) ; demandes = 600m, 640Mi. Ici 3 pods.
 gitlab_runner_quota_pods: "10"
 gitlab_runner_quota_cpu_requests: "2"
 gitlab_runner_quota_memory_requests: "4Gi"
-gitlab_runner_quota_cpu_limits: "6"
-gitlab_runner_quota_memory_limits: "10Gi"
+gitlab_runner_quota_cpu_limits: "8"
+gitlab_runner_quota_memory_limits: "12Gi"
 # Priorité des jobs : sous la plateforme (0), sans préemption
 gitlab_runner_priority_class: gitlab-ci-jobs
 gitlab_runner_priority_value: -100
@@ -374,13 +378,24 @@ backups_databases:
     secrets: [iam-admin-pat]
   - { ns: "{{ harbor_namespace }}", cluster: harbor-db, db: registry, owner: "{{ harbor_db_user }}", name: harbor-db }
   - { ns: "{{ nexus_namespace }}", cluster: nexus-db, db: nexus, owner: "{{ nexus_db_user }}", name: nexus-db }
+  # GitLab : sauvegardé, pas restauré automatiquement. Sa base n'est lisible qu'avec le gitlab-secrets.json d'origine
+  # (dossier gitlab-config), qu'une restauration sans écrasement ne remplacerait pas : restauration manuelle.
+  - { ns: "{{ gitlab_namespace }}", cluster: gitlab-db, db: gitlabhq_production, owner: "{{ gitlab_db_user }}", name: gitlab-db }
 # Volumes : namespace, sélecteur du pod, conteneur, dossier, nom du dossier de sauvegarde
 backups_volumes:
   - { ns: "{{ harbor_namespace }}", selector: component=registry, container: registry, path: /storage, name: harbor-registry }
   - { ns: "{{ nexus_namespace }}", selector: app.kubernetes.io/name=nexus, container: nexus, path: /nexus-data/blobs, name: nexus-blobs }
+  - ns: "{{ gitlab_namespace }}"
+    selector: app.kubernetes.io/name=gitlab
+    container: gitlab
+    path: /var/opt/gitlab/git-data
+    name: gitlab-repos
+  - { ns: "{{ gitlab_namespace }}", selector: app.kubernetes.io/name=gitlab, container: gitlab, path: /etc/gitlab, name: gitlab-config }
 
 # Outil devzonectl (Go, tools/devzonectl) : surveillance, sauvegardes, restauration, vérifications
 devzonectl_bin: "{{ autonomy_bin_dir }}/devzonectl"
+# La plateforme affiche "devzonectl ..." : le lien expose le binaire (compilé dans ~/.devzone/bin) sous son nom dans le PATH.
+devzonectl_link: "{{ tools_bin_dir }}/devzonectl"
 devzonectl_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/devzonectl.yaml"
 go_bin: "{{ tools_bin_dir }}/go"
 # Codes attendus sans session : 302 = protégé par le SSO, 200 = public, 401 = authentification propre de l'outil
@@ -486,6 +501,7 @@ argocd_gitlab_webhook_secret: "{{ vault_argocd_gitlab_webhook_secret }}"
 # Intégration GitLab ↔ Argo CD : les dépôts du groupe GitLab « deployments » sont lus par Argo CD avec un jeton de
 # groupe en lecture seule (modèle d'identifiants), et un webhook déclenche la synchronisation à chaque push.
 gitlab_deploy_group: deployments
+
 # Intégration GitLab ↔ Nexus : variables CI/CD de l'instance (identifiants du compte CI masqués).
 gitlab_ci_variables:
   - { key: NEXUS_URL, value: "https://{{ nexus_host }}" }
@@ -514,6 +530,15 @@ reaper_tunnel_grace: 5m
 probes_src_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/src/devzone-probes"
 probes_bin: "{{ autonomy_bin_dir }}/devzone-probes"
 probes_config: "{{ ansible_facts['env']['HOME'] }}/.devzone/probes.yaml"
+# Verrou partagé cluster (sonde devzone-probes et Ansible) : un seul start/delete à la fois, quel que soit le lanceur.
+processes_lock_dir: "{{ ansible_facts['env']['HOME'] }}/.devzone/locks"
+processes_cluster_lock: "{{ processes_lock_dir }}/cluster.lock"
+# Agents devzone attendus (tout le reste aux préfixes gérés est un intrus ou un orphelin).
+processes_expected:
+  - "{{ healthcheck_label }}"
+  - "{{ backups_label }}"
+  - "{{ portforward_label }}"
+  - "{{ access_tunnel_label }}"
 probes_kubeconfig: "{{ ansible_facts['env']['HOME'] }}/.kube/config"
 # Jeton d'envoi des événements vers la sentinelle : copie du secret du cluster, lisible par l'utilisateur seul (0600),
 # écrite par le rôle sentinel (tasks/events.yml de probes), jamais dans Git
@@ -524,6 +549,11 @@ probes_periodic: [cluster, reaper, http, load, nexususers]
 # Sonde load : alerte si le nœud dépasse ces seuils, ou si trop de jobs CI attendent des ressources, pendant
 # load_sustained passages consécutifs (healthcheck_interval_seconds entre deux passages : 3 × 5 min = 15 min).
 load_cpu_percent: 85
+# Sonde runners : service des métriques du runner (chart Helm), occupation au-delà de laquelle une place de plus est
+# proposée (pourcentage du temps où toutes les places sont prises, sur 24 h), passages minimum avant de proposer
+runners_service: gitlab-runner
+runners_busy_percent: 30
+runners_min_samples: 12
 load_memory_percent: 85
 load_max_pending_jobs: 2
 load_sustained: 3

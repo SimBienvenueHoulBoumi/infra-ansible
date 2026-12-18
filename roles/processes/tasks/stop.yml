@@ -1,0 +1,6 @@
+---
+# Arrête les agents devzone (sans supprimer les fichiers) : utilisé par reset.yml avant la destruction du cluster.
+
+- name: Arrêter les agents selon le système
+  ansible.builtin.include_tasks:
+    file: "stop_{{ ansible_facts['system'] }}.yml"

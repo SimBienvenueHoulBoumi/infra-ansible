@@ -1,0 +1,956 @@
+---
+# Dépôts privés du groupe devzone sur GitLab, avec sauvegarde par push mirror vers GitHub.
+# API GitLab avec le jeton administrateur (gitlab_api_token) ; aucun secret dans les journaux.
+
+- name: Chercher le groupe GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups?search={{ gitlab_repos_group }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_group_search
+  no_log: true
+
+- name: Créer le groupe GitLab (privé)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ gitlab_repos_group }}"
+      path: "{{ gitlab_repos_group }}"
+      visibility: private
+    status_code: [201]
+  register: gitlab_repos_group_created
+  when: gitlab_repos_group_search.json | selectattr('path', 'equalto', gitlab_repos_group) | list | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Retenir l'identifiant du groupe
+  ansible.builtin.set_fact:
+    gitlab_repos_group_id: >-
+      {{ gitlab_repos_group_created.json.id if gitlab_repos_group_created.json is defined
+         else (gitlab_repos_group_search.json | selectattr('path', 'equalto', gitlab_repos_group) | first).id }}
+
+- name: Chercher le propriétaire dans GitLab (compte créé à la 1re connexion SSO)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/users?username={{ gitlab_repos_owner }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_owner_search
+  when: gitlab_repos_owner | length > 0
+  no_log: true
+
+- name: Ajouter le propriétaire au groupe (Owner)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_repos_group_id }}/members"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      user_id: "{{ gitlab_repos_owner_search.json[0].id }}"
+      access_level: 50
+    status_code: [201, 409]
+  register: gitlab_repos_owner_added
+  when:
+    - gitlab_repos_owner | length > 0
+    - gitlab_repos_owner_search.json | length > 0
+  changed_when: gitlab_repos_owner_added.status == 201
+  no_log: true
+
+- name: Expliquer comment donner les droits Owner (compte GitLab introuvable)
+  ansible.builtin.debug:
+    msg: >-
+      Compte GitLab « {{ gitlab_repos_owner | default('(non défini)', true) }} » introuvable.
+      Connectez-vous une fois à GitLab via SSO pour créer le compte, puis relancez :
+      ansible-playbook migrate-gitlab.yml
+  when: gitlab_repos_owner | length == 0 or (gitlab_repos_owner_search.json is defined and gitlab_repos_owner_search.json | length == 0)
+
+- name: Chercher chaque projet du groupe
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_project_search
+  no_log: true
+
+- name: Créer les projets manquants (privés)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ item.item.name }}"
+      path: "{{ item.item.name }}"
+      namespace_id: "{{ gitlab_repos_group_id }}"
+      visibility: private
+    status_code: [201]
+  loop: "{{ gitlab_repos_project_search.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Relire chaque projet (identifiant et branche par défaut)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_projects_read
+  no_log: true
+
+- name: Construire la liste des projets (identifiant et dépôt GitHub)
+  ansible.builtin.set_fact:
+    gitlab_repos_projects: "{{ (gitlab_repos_projects | default([])) + [project] }}"
+  vars:
+    project:
+      name: "{{ item.item.name }}"
+      github: "{{ item.item.github }}"
+      id: "{{ item.json.id }}"
+      default_branch: "{{ item.json.default_branch | default('') }}"
+  loop: "{{ gitlab_repos_projects_read.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Lister les branches de chaque projet GitLab (nombre avant import)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/branches?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_branches
+  no_log: true
+
+- name: Lire les miroirs distants de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/remote_mirrors"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_mirrors
+  no_log: true
+
+- name: Supprimer l'ancien miroir HTTPS vers GitHub (remplacé par le miroir SSH)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/remote_mirrors/{{ mirror.id }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_mirrors.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    gitlab_repos_https_mirrors: >-
+      {{ item.json | selectattr('url', 'search', 'github.com/' ~ item.item.github ~ '.git')
+         | rejectattr('url', 'equalto', 'ssh://git@github.com/' ~ item.item.github ~ '.git') | list }}
+    mirror: "{{ gitlab_repos_https_mirrors | first }}"
+  when: gitlab_repos_https_mirrors | length > 0
+  changed_when: true
+  no_log: true
+
+- name: Relire les miroirs distants après nettoyage
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/remote_mirrors"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_mirrors_clean
+  no_log: true
+
+- name: Créer le push mirror SSH vers GitHub (désactivé à la création)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/remote_mirrors"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      url: "ssh://git@github.com/{{ item.item.github }}.git"
+      auth_method: ssh_public_key
+      enabled: false
+      only_protected_branches: false
+      keep_divergent_refs: false
+    status_code: [201]
+  loop: "{{ gitlab_repos_mirrors_clean.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    gitlab_repos_existing_mirror: >-
+      {{ item.json | selectattr('url', 'equalto', 'ssh://git@github.com/' ~ item.item.github ~ '.git') | list }}
+  when: gitlab_repos_existing_mirror | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Relire les miroirs distants (identifiants et clés publiques)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/remote_mirrors"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_mirrors_final
+  no_log: true
+
+- name: Construire la liste des miroirs SSH (projet, miroir)
+  ansible.builtin.set_fact:
+    gitlab_repos_ssh_mirrors: "{{ (gitlab_repos_ssh_mirrors | default([])) + [entry] }}"
+  vars:
+    mirror: >-
+      {{ (item.0.json | selectattr('url', 'equalto', 'ssh://git@github.com/' ~ item.0.item.github ~ '.git') | list) | first }}
+    entry:
+      name: "{{ item.0.item.name }}"
+      github: "{{ item.0.item.github }}"
+      project_id: "{{ item.0.item.id }}"
+      mirror_id: "{{ mirror.id }}"
+      enabled: "{{ mirror.enabled }}"
+  loop: "{{ gitlab_repos_mirrors_final.results | zip(gitlab_repos_projects) | list }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  no_log: true
+
+- name: Lire la clé publique du miroir SSH
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.project_id }}/remote_mirrors/{{ item.mirror_id }}/public_key"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_ssh_mirrors }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_mirror_keys
+  no_log: true
+
+- name: Récupérer les clés d'hôte SSH de GitHub
+  ansible.builtin.uri:
+    url: https://api.github.com/meta
+    headers:
+      Accept: application/vnd.github+json
+      User-Agent: ansible-gitlab-repos
+  register: gitlab_repos_github_meta
+
+- name: Construire le fichier known_hosts pour GitHub
+  ansible.builtin.set_fact:
+    gitlab_repos_github_known_hosts: "{{ gitlab_repos_github_meta.json.ssh_keys | map('regex_replace', '^(.*)$', 'github.com \\1') | join('\n') }}"
+
+- name: Fixer les clés d'hôte GitHub du miroir (l'API les ignore)
+  kubernetes.core.k8s_exec:
+    context: "{{ minikube_profile }}"
+    namespace: "{{ gitlab_namespace }}"
+    pod: gitlab-0
+    container: gitlab
+    command: >-
+      gitlab-rails runner
+      "require 'base64'; m = RemoteMirror.find({{ item.mirror_id }});
+       desired = Base64.strict_decode64('{{ gitlab_repos_github_known_hosts | b64encode }}');
+       if m.ssh_known_hosts.to_s == desired; puts 'identique';
+       else m.update!(ssh_known_hosts: desired); puts 'maj'; end"
+  loop: "{{ gitlab_repos_ssh_mirrors }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_known_hosts
+  changed_when: "'maj' in gitlab_repos_known_hosts.stdout"
+
+- name: Lire les deploy keys GitHub existantes
+  ansible.builtin.command:
+    argv:
+      - gh
+      - api
+      - "repos/{{ item.github }}/keys"
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_github_keys
+  changed_when: false
+
+- name: Ajouter la clé publique du miroir comme deploy key GitHub (écriture)
+  ansible.builtin.command:
+    argv:
+      - gh
+      - api
+      - -X
+      - POST
+      - "repos/{{ item.0.item.github }}/keys"
+      - -f
+      - title=gitlab-devzone-mirror
+      - -f
+      - "key={{ mirror_pub }}"
+      - -F
+      - read_only=false
+  loop: "{{ gitlab_repos_github_keys.results | zip(gitlab_repos) | list }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  vars:
+    mirror_pub: "{{ (gitlab_repos_mirror_keys.results | selectattr('item.name', 'equalto', item.0.item.name) | first).json.public_key | trim }}"
+  when: (mirror_pub.split())[1] not in item.0.stdout
+  register: gitlab_repos_github_key_added
+  # Dans une boucle, le nom enregistré désigne le résultat de l'élément courant ; rc et stdout nus n'existent pas.
+  failed_when: gitlab_repos_github_key_added.rc != 0 and 'key is already in use' not in gitlab_repos_github_key_added.stdout
+  changed_when: gitlab_repos_github_key_added.rc == 0
+
+# --- Jeton de push pour le poste : trousseau d'identifiants Git ------------------------------------------------
+
+- name: Lire le helper d'identifiants Git global
+  ansible.builtin.command:
+    argv:
+      - git
+      - config
+      - --global
+      - --get
+      - credential.helper
+  register: gitlab_repos_credential_helper
+  changed_when: false
+  failed_when: false
+
+- name: Expliquer comment activer le trousseau d'identifiants Git
+  ansible.builtin.debug:
+    msg: >-
+      git config --global credential.helper n'est pas défini : le jeton de push ne peut pas être rangé.
+      Sur macOS, lancez `git config --global credential.helper osxkeychain`, puis relancez
+      `ansible-playbook migrate-gitlab.yml`. Le jeton n'est jamais écrit dans un fichier du dépôt.
+  when: gitlab_repos_credential_helper.stdout | trim | length == 0
+
+- name: Considérer par défaut l'absence d'identifiants GitLab dans le trousseau
+  ansible.builtin.set_fact:
+    gitlab_repos_credential_fill: {}
+
+# GIT_ASKPASS/SSH_ASKPASS vidés et core.askPass neutralisé : aucun gestionnaire graphique ni invite de terminal
+# (VS Code) ne peut s'ouvrir et bloquer la tâche ; GIT_TERMINAL_PROMPT=0 interdit la saisie, timeout borne l'attente.
+- name: Vérifier si des identifiants GitLab existent déjà dans le trousseau
+  when: gitlab_repos_credential_helper.stdout | trim | length > 0
+  block:
+    - name: Interroger le trousseau d'identifiants GitLab
+      ansible.builtin.shell:
+        cmd: |
+          set -o pipefail
+          printf 'protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\n\n' \
+            | git -c core.askPass= credential fill
+        executable: /bin/sh
+      environment:
+        GIT_ASKPASS: ""
+        SSH_ASKPASS: ""
+        GIT_TERMINAL_PROMPT: "0"
+      timeout: 20
+      register: gitlab_repos_credential_fill
+      changed_when: false
+      failed_when: false
+      no_log: true
+  rescue:
+    - name: Retenir l'absence d'identifiants GitLab (expiration de git credential fill)
+      ansible.builtin.set_fact:
+        gitlab_repos_credential_fill: {}
+      no_log: true
+
+- name: Lister les jetons d'accès du groupe devzone
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_repos_group_id }}/access_tokens"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_group_tokens
+  no_log: true
+  when: gitlab_repos_credential_helper.stdout | trim | length > 0
+
+- name: Retenir l'état des identifiants et des jetons du poste
+  ansible.builtin.set_fact:
+    gitlab_repos_poste_token_name: "poste-{{ ansible_facts.hostname }}"
+    gitlab_repos_poste_has_password: >-
+      {{ ((gitlab_repos_credential_fill.rc | default(1)) == 0)
+         and (((gitlab_repos_credential_fill.stdout | default('')) | regex_search('^password=', multiline=True)) is not none) }}
+    gitlab_repos_poste_active_tokens: >-
+      {{ (gitlab_repos_group_tokens.json | default([]))
+         | selectattr('name', 'equalto', 'poste-' ~ ansible_facts.hostname)
+         | selectattr('active', 'equalto', true) | list }}
+  no_log: true
+
+- name: Révoquer les jetons actifs du poste avant d'en créer un nouveau
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_repos_group_id }}/access_tokens/{{ item.id }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_poste_active_tokens }}"
+  loop_control:
+    label: "{{ item.name }}"
+  changed_when: true
+  no_log: true
+  when:
+    - gitlab_repos_credential_helper.stdout | trim | length > 0
+    - >-
+      not (gitlab_repos_poste_has_password | bool and gitlab_repos_poste_active_tokens | length > 0)
+
+- name: Créer le jeton de push du poste (groupe devzone)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/groups/{{ gitlab_repos_group_id }}/access_tokens"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ gitlab_repos_poste_token_name }}"
+      scopes: [read_repository, write_repository]
+      access_level: 40
+      expires_at: "{{ '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 364 * 86400) }}"
+    status_code: [201]
+  register: gitlab_repos_poste_token
+  changed_when: true
+  no_log: true
+  when:
+    - gitlab_repos_credential_helper.stdout | trim | length > 0
+    - >-
+      not (gitlab_repos_poste_has_password | bool and gitlab_repos_poste_active_tokens | length > 0)
+
+- name: Ranger le jeton de push dans le trousseau d'identifiants Git
+  ansible.builtin.command:
+    argv:
+      - git
+      - credential
+      - approve
+    stdin: "protocol=https\nhost={{ gitlab_host }}\nusername=devzone-git\npassword={{ gitlab_repos_poste_token.json.token }}\n"
+    stdin_add_newline: true
+  environment:
+    GIT_ASKPASS: ""
+  register: gitlab_repos_credential_approve
+  changed_when: true
+  no_log: true
+  when:
+    - gitlab_repos_credential_helper.stdout | trim | length > 0
+    - gitlab_repos_poste_token.json is defined
+
+# --- (a) Import : compléter un projet GitLab qui a moins de branches que son dépôt GitHub ----------------------
+# Jamais push --mirror (il pousserait refs/pull/*) : seulement --all (branches) et --tags.
+
+- name: Compter les branches de chaque dépôt GitHub
+  ansible.builtin.command:
+    argv:
+      - git
+      - ls-remote
+      - --heads
+      - "git@github.com:{{ item.github }}.git"
+  environment:
+    GIT_TERMINAL_PROMPT: "0"
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_github_heads
+  changed_when: false
+
+- name: Construire la liste des dépôts avec le nombre de branches GitLab et GitHub
+  ansible.builtin.set_fact:
+    gitlab_repos_imports: "{{ (gitlab_repos_imports | default([])) + [entry] }}"
+  vars:
+    branches: >-
+      {{ gitlab_repos_branches.results | selectattr('item.id', 'equalto', item.id) | first }}
+    github_heads: >-
+      {{ gitlab_repos_github_heads.results | selectattr('item.name', 'equalto', item.name) | first }}
+    entry:
+      name: "{{ item.name }}"
+      github: "{{ item.github }}"
+      project_id: "{{ item.id }}"
+      gitlab_branches: "{{ (branches.json | default([])) | length if branches.status == 200 else 0 }}"
+      github_branches: "{{ (github_heads.stdout_lines | default([])) | length }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Créer un dossier temporaire pour chaque dépôt à importer
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: gitlab-repos-import-
+  loop: "{{ gitlab_repos_imports }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.gitlab_branches | int) < (item.github_branches | int)
+  register: gitlab_repos_import_dirs
+
+- name: Cloner en bare chaque dépôt GitHub à importer
+  ansible.builtin.command:
+    argv:
+      - git
+      - clone
+      - --bare
+      - "git@github.com:{{ item.item.github }}.git"
+      - "{{ item.path }}/repo.git"
+  environment:
+    GIT_TERMINAL_PROMPT: "0"
+  loop: "{{ gitlab_repos_import_dirs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not (item.skipped | default(false))
+  changed_when: true
+
+- name: Pousser toutes les branches du dépôt importé vers GitLab
+  ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # et contrôlé sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
+    argv:
+      - git
+      - -c
+      - core.hooksPath=/dev/null
+      - -C
+      - "{{ item.path }}/repo.git"
+      - push
+      - "https://devzone-git@{{ gitlab_host }}/{{ gitlab_repos_group }}/{{ item.item.name }}.git"
+      - --all
+  environment:
+    GIT_ASKPASS: ""
+    GIT_TERMINAL_PROMPT: "0"
+    GIT_SSL_CAINFO: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_import_dirs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not (item.skipped | default(false))
+  changed_when: true
+
+- name: Pousser tous les tags du dépôt importé vers GitLab
+  ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # et contrôlé sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
+    argv:
+      - git
+      - -c
+      - core.hooksPath=/dev/null
+      - -C
+      - "{{ item.path }}/repo.git"
+      - push
+      - "https://devzone-git@{{ gitlab_host }}/{{ gitlab_repos_group }}/{{ item.item.name }}.git"
+      - --tags
+  environment:
+    GIT_ASKPASS: ""
+    GIT_TERMINAL_PROMPT: "0"
+    GIT_SSL_CAINFO: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_import_dirs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not (item.skipped | default(false))
+  changed_when: true
+
+- name: Supprimer les dossiers temporaires d'import
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ gitlab_repos_import_dirs.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: not (item.skipped | default(false))
+
+# --- (b) Activation des miroirs : seulement si le projet GitLab a au moins autant de branches que GitHub ----------
+
+- name: Relire les branches GitLab après l'import
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/branches?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_branches_after_import
+  no_log: true
+
+# main est la branche principale (versions stables, flux develop → main) ; develop reste la branche d'intégration.
+- name: Définir la branche par défaut (seulement si la branche existe après l'import)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      default_branch: "{{ gitlab_repos_default_branch }}"
+    status_code: [200]
+  loop: "{{ gitlab_repos_branches_after_import.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.status == 200
+    - item.json | selectattr('name', 'equalto', gitlab_repos_default_branch) | list | length > 0
+    - item.item.default_branch != gitlab_repos_default_branch
+  changed_when: true
+  no_log: true
+
+# --- (e) Releases GitHub : importer les notes sur les tags déjà présents dans GitLab -----------------------------
+# Les tags sont importés par (a) ; une release GitLab n'est créée que si le tag existe et qu'aucune release du même
+# tag_name n'existe déjà (idempotent).
+
+- name: Lister les releases de chaque dépôt GitHub
+  ansible.builtin.command:
+    argv:
+      - gh
+      - release
+      - list
+      - -R
+      - "{{ item.github }}"
+      - --json
+      - tagName,name,isPrerelease,isDraft
+      - --limit
+      - "200"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_github_releases
+  changed_when: false
+
+- name: Lire les releases GitLab existantes de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/releases?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_gitlab_releases
+  no_log: true
+
+- name: Lire les tags GitLab existants de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/tags?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_gitlab_tags
+  no_log: true
+
+- name: Construire la liste des releases GitHub absentes de GitLab
+  ansible.builtin.set_fact:
+    gitlab_repos_releases_to_import: "{{ (gitlab_repos_releases_to_import | default([])) + importable }}"
+    gitlab_repos_releases_ignored: "{{ (gitlab_repos_releases_ignored | default([])) + ignored }}"
+  vars:
+    project: >-
+      {{ gitlab_repos_projects | selectattr('name', 'equalto', item.item.name) | first }}
+    gitlab_releases: >-
+      {{ (gitlab_repos_gitlab_releases.results
+          | selectattr('item.id', 'equalto', project.id) | first).json | default([]) }}
+    gitlab_tags: >-
+      {{ (gitlab_repos_gitlab_tags.results
+          | selectattr('item.id', 'equalto', project.id) | first).json | default([]) }}
+    project_vars:
+      project_name: "{{ project.name }}"
+      project_id: "{{ project.id }}"
+      github: "{{ project.github }}"
+    github_releases: >-
+      {{ (item.stdout | from_json)
+         | selectattr('isDraft', 'equalto', false)
+         | rejectattr('tagName', 'in', gitlab_releases | map(attribute='tag_name') | list)
+         | map('combine', project_vars) | list }}
+    tag_names: "{{ gitlab_tags | map(attribute='name') | list }}"
+    importable: "{{ github_releases | selectattr('tagName', 'in', tag_names) | list }}"
+    ignored: "{{ github_releases | rejectattr('tagName', 'in', tag_names) | list }}"
+  loop: "{{ gitlab_repos_github_releases.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Signaler les releases GitHub dont le tag manque dans GitLab
+  ansible.builtin.debug:
+    msg: >-
+      Release GitHub {{ item.tagName }} de {{ item.github }} ignorée :
+      le tag n'existe pas dans le projet GitLab {{ item.project_name }}.
+  loop: "{{ gitlab_repos_releases_ignored | default([]) }}"
+  loop_control:
+    label: "{{ item.project_name }} {{ item.tagName }}"
+
+- name: Lire la note de chaque release GitHub à importer
+  ansible.builtin.command:
+    argv:
+      - gh
+      - release
+      - view
+      - "{{ item.tagName }}"
+      - -R
+      - "{{ item.github }}"
+      - --json
+      - body
+      - -q
+      - .body
+  loop: "{{ gitlab_repos_releases_to_import | default([]) }}"
+  loop_control:
+    label: "{{ item.project_name }} {{ item.tagName }}"
+  register: gitlab_repos_github_release_notes
+  changed_when: false
+
+- name: Créer les releases manquantes dans GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.project_id }}/releases"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      tag_name: "{{ item.item.tagName }}"
+      name: "{{ item.item.name }}"
+      description: "{{ item.stdout | trim }}\n\nImportée de GitHub"
+    status_code: [201]
+  loop: "{{ gitlab_repos_github_release_notes.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.project_name }} {{ item.item.tagName }}"
+  changed_when: true
+  no_log: true
+
+- name: Construire la liste des miroirs avec le nombre de branches GitLab et GitHub
+  ansible.builtin.set_fact:
+    gitlab_repos_mirror_checks: "{{ (gitlab_repos_mirror_checks | default([])) + [entry] }}"
+  vars:
+    branches: >-
+      {{ gitlab_repos_branches_after_import.results | selectattr('item.id', 'equalto', item.project_id) | first }}
+    github_heads: >-
+      {{ gitlab_repos_github_heads.results | selectattr('item.name', 'equalto', item.name) | first }}
+    entry:
+      name: "{{ item.name }}"
+      project_id: "{{ item.project_id }}"
+      mirror_id: "{{ item.mirror_id }}"
+      enabled: "{{ item.enabled }}"
+      gitlab_branches: "{{ (branches.json | default([])) | length if branches.status == 200 else 0 }}"
+      github_branches: "{{ (github_heads.stdout_lines | default([])) | length }}"
+  loop: "{{ gitlab_repos_ssh_mirrors }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Refuser d'activer un miroir si le projet GitLab a moins de branches que GitHub
+  ansible.builtin.fail:
+    msg: >-
+      Projet GitLab {{ item.name }} incomplet : {{ item.gitlab_branches }} branche(s) contre
+      {{ item.github_branches }} sur GitHub. Un miroir activé effacerait des branches GitHub ;
+      l'import précédent doit d'abord réussir avant de relancer la migration.
+  loop: "{{ gitlab_repos_mirror_checks }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.gitlab_branches | int) < (item.github_branches | int)
+
+- name: Activer le push mirror (projet GitLab au moins aussi complet que GitHub)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.project_id }}/remote_mirrors/{{ item.mirror_id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      enabled: true
+      only_protected_branches: false
+      keep_divergent_refs: false
+    status_code: [200]
+  loop: "{{ gitlab_repos_mirror_checks }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: not (item.enabled | bool)
+  changed_when: true
+  register: gitlab_repos_mirror_activated
+  no_log: true
+
+# Seulement les miroirs réellement activés par la tâche précédente (non ignorés et changés) : pas de resync inutile.
+- name: Déclencher une synchronisation du miroir après activation
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.project_id }}/remote_mirrors/{{ item.mirror_id }}/sync"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 201, 204]
+  loop: >-
+    {{ gitlab_repos_mirror_activated.results | default([])
+       | rejectattr('skipped', 'defined')
+       | selectattr('changed') | map(attribute='item') | list }}
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.gitlab_branches | int) >= (item.github_branches | int)
+  changed_when: true
+  no_log: true
+
+# --- (c) Clones locaux : origin vers GitLab, GitHub gardé en remote de lecture « github » -------------------------
+# Ne touche ni aux branches ni au contenu : remotes et CA locale (http.<url>.sslCAInfo) seulement.
+# Idempotent : un origin déjà GitLab n'est pas modifié.
+
+- name: Chercher le dossier .git de chaque clone local
+  ansible.builtin.stat:
+    path: "{{ gitlab_repos_local_root }}/{{ item.name }}/.git"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_local_git
+  when: gitlab_repos_local_root | default('') | length > 0
+
+- name: Retenir les clones locaux présents
+  ansible.builtin.set_fact:
+    gitlab_repos_local_clones: >-
+      {{ gitlab_repos_local_git.results | default([])
+         | selectattr('stat', 'defined') | selectattr('stat.exists') | map(attribute='item') | list }}
+
+- name: Lister les remotes de chaque clone local
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.name }}"
+      - remote
+  loop: "{{ gitlab_repos_local_clones }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_local_remotes
+  changed_when: false
+
+- name: Lire l'URL du remote origin de chaque clone local
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.name }}"
+      - remote
+      - get-url
+      - origin
+  loop: "{{ gitlab_repos_local_clones }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_local_origin
+  changed_when: false
+  failed_when: false
+
+- name: Renommer le remote origin GitHub en github dans les clones locaux
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.item.name }}"
+      - remote
+      - rename
+      - origin
+      - github
+  loop: "{{ gitlab_repos_local_origin.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    remotes: >-
+      {{ (gitlab_repos_local_remotes.results | selectattr('item.name', 'equalto', item.item.name) | first).stdout_lines }}
+  when:
+    - item.rc == 0
+    - "'github.com' in (item.stdout | trim)"
+    - "'github' not in remotes"
+  changed_when: true
+
+- name: Supprimer l'ancien origin GitHub quand un remote github existe déjà
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.item.name }}"
+      - remote
+      - remove
+      - origin
+  loop: "{{ gitlab_repos_local_origin.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  vars:
+    remotes: >-
+      {{ (gitlab_repos_local_remotes.results | selectattr('item.name', 'equalto', item.item.name) | first).stdout_lines }}
+  when:
+    - item.rc == 0
+    - "'github.com' in (item.stdout | trim)"
+    - "'github' in remotes"
+  changed_when: true
+
+- name: Ajouter origin GitLab dans les clones locaux
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.item.name }}"
+      - remote
+      - add
+      - origin
+      - "https://devzone-git@{{ gitlab_host }}/{{ gitlab_repos_group }}/{{ item.item.name }}.git"
+  loop: "{{ gitlab_repos_local_origin.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: (item.rc != 0) or ('github.com' in (item.stdout | trim))
+  changed_when: true
+
+- name: Lire la CA locale GitLab configurée dans chaque clone local
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.name }}"
+      - config
+      - --local
+      - "http.https://{{ gitlab_host }}/.sslCAInfo"
+  loop: "{{ gitlab_repos_local_clones }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_local_ca
+  changed_when: false
+  failed_when: false
+
+- name: Épingler la CA locale GitLab dans chaque clone local
+  ansible.builtin.command:
+    argv:
+      - git
+      - -C
+      - "{{ gitlab_repos_local_root }}/{{ item.item.name }}"
+      - config
+      - --local
+      - "http.https://{{ gitlab_host }}/.sslCAInfo"
+      - "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_local_ca.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: (item.rc != 0) or ((item.stdout | trim) != certs_ca_file)
+  changed_when: true
+
+# --- (d) GitHub Actions : désactiver sur les dépôts privés (jobs refusés pour facturation) ----------------------
+
+- name: Lire l'état de GitHub Actions de chaque dépôt
+  ansible.builtin.command:
+    argv:
+      - gh
+      - api
+      - "repos/{{ item.github }}/actions/permissions"
+  loop: "{{ gitlab_repos }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_github_actions
+  changed_when: false
+  failed_when: false
+
+- name: Désactiver GitHub Actions sur les dépôts où il est encore actif
+  ansible.builtin.command:
+    argv:
+      - gh
+      - api
+      - -X
+      - PUT
+      - "repos/{{ item.item.github }}/actions/permissions"
+      - -F
+      - enabled=false
+  loop: "{{ gitlab_repos_github_actions.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when:
+    - item.rc == 0
+    - (item.stdout | from_json).enabled | default(false) | bool
+  changed_when: true
+
+- name: Préparer les projets pour les modèles CI (jeton de release, variables, accès au dépôt de modèles)
+  ansible.builtin.import_tasks: release.yml
+
+# Sans copie déclarée, rien à faire : include (et non import) pour que la condition saute tout le fichier.
+- name: Copier les dépôts GitHub en lecture dans GitLab
+  ansible.builtin.include_tasks: copies.yml
+  when: gitlab_repos_copies | default([]) | length > 0

@@ -4,7 +4,11 @@ probes:
   cluster:
     minikube: {{ minikube_bin }}
     profile: {{ minikube_profile }}
+    # Verrou partagé avec Ansible : une seule action cluster à la fois (flock non bloquant côté sonde).
+    lockFile: {{ processes_cluster_lock }}
     stateDir: {{ autonomy_log_dir }}/health
+    disk: "{{ minikube_vm_disk }}"
+    keepSnapshots: 2
   reaper:
     profile: {{ minikube_profile }}
     kubeconfig: {{ probes_kubeconfig }}
@@ -24,6 +28,24 @@ probes:
     maxPendingJobs: {{ load_max_pending_jobs }}
     sustained: {{ load_sustained }}
     stateDir: {{ autonomy_log_dir }}/health
+{% if probes_version[1:] is version('0.6.0', '>=') %}
+{#- Coût d'un job = limites du conteneur de job + helper, en millicœurs et Mi (formes « 2 », « 500m », « 3Gi », « 256Mi »). #}
+{%- macro millicpu(q) -%}{{ (q[:-1] | int) if q.endswith('m') else ((q | float) * 1000) | int }}{%- endmacro -%}
+{%- macro mebi(q) -%}{{ (q[:-2] | int) if q.endswith('Mi') else ((q[:-2] | float) * 1024) | int }}{%- endmacro %}
+  # Propose dans l'Activité le nombre de runners GitLab adapté (ressources du nœud, occupation du runner).
+  runners:
+    kubectl: {{ kubectl_bin }}
+    context: {{ minikube_profile }}
+    runnerNamespace: {{ gitlab_runner_namespace }}
+    runnerService: {{ runners_service }}
+    runnerPort: {{ gitlab_runner_metrics_port }}
+    jobsNamespace: {{ gitlab_runner_jobs_namespace }}
+    jobCpu: "{{ millicpu(gitlab_runner_job_cpu_limit) | int + millicpu(gitlab_runner_helper_cpu_limit) | int }}m"
+    jobMemory: "{{ mebi(gitlab_runner_job_memory_limit) | int + mebi(gitlab_runner_helper_memory_limit) | int }}Mi"
+    busyPercent: {{ runners_busy_percent }}
+    minSamples: {{ runners_min_samples }}
+    stateDir: {{ autonomy_log_dir }}/health
+{% endif %}
   portforward:
     kubectl: {{ kubectl_bin }}
     kubeconfig: {{ ansible_facts['env']['HOME'] }}/.kube/config

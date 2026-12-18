@@ -1,0 +1,51 @@
+---
+# Linux : arrête les agents devzone chargés, fichiers conservés.
+
+- name: Lister les unités utilisateur chargées
+  ansible.builtin.command: systemctl --user list-units --type=service --type=timer --all --no-legend --no-pager # noqa: command-instead-of-module
+  register: processes_stop_user
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Lister les unités système chargées
+  ansible.builtin.command: systemctl list-units --type=service --type=timer --all --no-legend --no-pager # noqa: command-instead-of-module
+  become: true
+  register: processes_stop_system
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Retenir les agents devzone chargés
+  ansible.builtin.set_fact:
+    processes_stop_user_labels: >-
+      {{ (processes_stop_user.stdout_lines
+         | map('regex_search', 'dev\.devzone\.[^\s]+?(?=\.service|\.timer)')
+         | select('string') | list | unique) }}
+    processes_stop_system_labels: >-
+      {{ (processes_stop_system.stdout_lines
+         | map('regex_search', 'dev\.devzone\.[^\s]+?(?=\.service|\.timer)')
+         | select('string') | list | unique) }}
+
+- name: Arrêter les agents utilisateur devzone
+  ansible.builtin.systemd_service:
+    name: "{{ item.0 }}.{{ item.1 }}"
+    scope: user
+    state: stopped
+  register: processes_stop_result
+  failed_when: false
+  loop: "{{ processes_stop_user_labels | product(['timer', 'service']) | list }}"
+  loop_control:
+    label: "{{ item.0 }}.{{ item.1 }}"
+
+- name: Arrêter les agents système devzone
+  ansible.builtin.systemd_service:
+    name: "{{ item.0 }}.{{ item.1 }}"
+    scope: system
+    state: stopped
+  become: true
+  register: processes_stop_system_result
+  failed_when: false
+  loop: "{{ processes_stop_system_labels | product(['timer', 'service']) | list }}"
+  loop_control:
+    label: "{{ item.0 }}.{{ item.1 }}"

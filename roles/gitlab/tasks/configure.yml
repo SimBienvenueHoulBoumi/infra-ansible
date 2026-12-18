@@ -39,6 +39,19 @@
   changed_when: true
   no_log: true
 
+- name: Désactiver Auto DevOps pour l'instance
+  # Chaque projet déclare sa CI dans .gitlab-ci.yml ; sans cela un import lance des pipelines parasites.
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/application/settings"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { auto_devops_enabled: false }
+  when: gitlab_settings.json.auto_devops_enabled
+  changed_when: true
+  no_log: true
+
 - name: Protéger par défaut la branche principale des nouveaux projets (conseillé, modifiable par groupe et projet)
   # Valeur par défaut de l'instance seulement : chaque groupe ou projet peut la changer. Les clés absentes de
   # l'inventaire ne sont pas touchées ; la comparaison porte sur les seules clés gérées.

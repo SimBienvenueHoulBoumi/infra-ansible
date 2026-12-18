@@ -1,0 +1,195 @@
+---
+# Pré-requis des modèles CI (devzone-ci-templates, templates/release.yml) pour chaque projet migré :
+# - variables de pipeline non surchargeables (sinon un lancement manuel pourrait détourner les jetons) ;
+# - jeton de projet « release » (scope api) rangé dans la variable protégée et masquée RELEASE_TOKEN ;
+# - projet autorisé dans la liste d'accès CI_JOB_TOKEN du dépôt de modèles (le job de release y lit son script).
+
+- name: Lire chaque projet (réglages CI)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_release_projects
+  no_log: true
+
+- name: Interdire la surcharge des variables de pipeline
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { ci_pipeline_variables_minimum_override_role: no_one_allowed }
+  loop: "{{ gitlab_repos_release_projects.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.json.ci_pipeline_variables_minimum_override_role | default('') != 'no_one_allowed'
+  changed_when: true
+  no_log: true
+
+# Branches principale et d'intégration protégées : RELEASE_TOKEN (variable protégée) n'y est disponible qu'ainsi,
+# et personne ne réécrit leur historique.
+- name: Lire les branches protégées de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/protected_branches?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_protected
+  no_log: true
+
+- name: Protéger les branches principale et d'intégration (push et fusion par les Maintainers)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.0.item.id }}/protected_branches"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { name: "{{ item.1 }}", push_access_level: 40, merge_access_level: 40, allow_force_push: false }
+    status_code: [201]
+  loop: "{{ gitlab_repos_protected.results | product([gitlab_repos_default_branch, gitlab_repos_integration_branch]) | list }}"
+  loop_control:
+    label: "{{ item.0.item.name }} {{ item.1 }}"
+  when: item.1 not in (item.0.json | map(attribute='name') | list)
+  changed_when: true
+  no_log: true
+
+- name: Lister les jetons de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/access_tokens?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_release_tokens
+  no_log: true
+
+- name: Lister les variables CI de chaque projet
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/variables?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_release_vars
+  no_log: true
+
+# Un jeton n'est jamais relisible : sans la variable, on ne peut que le remplacer. On (re)crée donc le jeton quand
+# il manque, expire dans moins de 30 jours, ou quand la variable RELEASE_TOKEN manque.
+- name: Retenir les projets dont le jeton de release est à (re)créer
+  ansible.builtin.set_fact:
+    gitlab_repos_release_renew: "{{ gitlab_repos_release_renew | default([]) + ([item.0] if renew else []) }}"
+  vars:
+    active: >-
+      {{ item.1.json | selectattr('name', 'equalto', 'release') | selectattr('active', 'equalto', true)
+         | selectattr('expires_at', 'gt', '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 30 * 86400)) | list }}
+    has_var: "{{ item.2.json | selectattr('key', 'equalto', 'RELEASE_TOKEN') | list | length > 0 }}"
+    renew: "{{ active | length == 0 or not has_var }}"
+  loop: >-
+    {{ gitlab_repos_projects | zip(gitlab_repos_release_tokens.results, gitlab_repos_release_vars.results) | list }}
+  loop_control:
+    label: "{{ item.0.name }}"
+
+- name: Révoquer les anciens jetons de release des projets à renouveler
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.0.item.id }}/access_tokens/{{ item.1.id }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_release_tokens.results | subelements('json') }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  when:
+    - item.0.item.id in (gitlab_repos_release_renew | default([]) | map(attribute='id') | list)
+    - item.1.name == 'release'
+    - item.1.active | bool
+  changed_when: true
+  no_log: true
+
+- name: Créer le jeton de release (scope api, Maintainer, 364 jours)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/access_tokens"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: release
+      scopes: [api]
+      access_level: 40
+      expires_at: "{{ '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 364 * 86400) }}"
+    status_code: [201]
+  loop: "{{ gitlab_repos_release_renew | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_release_created
+  changed_when: true
+  no_log: true
+
+# Protégée : disponible seulement sur les branches protégées (develop, main), jamais dans un pipeline de MR.
+- name: Ranger le jeton dans la variable protégée RELEASE_TOKEN
+  ansible.builtin.uri:
+    url: >-
+      https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/variables{{ '/RELEASE_TOKEN' if existing | length > 0 else '' }}
+    method: "{{ 'PUT' if existing | length > 0 else 'POST' }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      key: RELEASE_TOKEN
+      value: "{{ item.json.token }}"
+      masked: true
+      protected: true
+      raw: true
+      variable_type: env_var
+    status_code: [200, 201]
+  vars:
+    existing: >-
+      {{ (gitlab_repos_release_vars.results | selectattr('item.id', 'equalto', item.item.id) | first).json
+         | selectattr('key', 'equalto', 'RELEASE_TOKEN') | list }}
+  loop: "{{ gitlab_repos_release_created.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  changed_when: true
+  no_log: true
+
+- name: Retenir le projet des modèles CI
+  ansible.builtin.set_fact:
+    gitlab_repos_templates_project: >-
+      {{ gitlab_repos_projects | selectattr('name', 'equalto', gitlab_repos_ci_templates) | first | default({}) }}
+
+- name: Lire la liste d'accès CI_JOB_TOKEN du dépôt de modèles
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_templates_project.id }}/job_token_scope/allowlist?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_templates_allowlist
+  when: gitlab_repos_templates_project.id is defined
+  no_log: true
+
+- name: Autoriser chaque projet à lire le dépôt de modèles avec son CI_JOB_TOKEN
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_templates_project.id }}/job_token_scope/allowlist"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body: { target_project_id: "{{ item.id }}" }
+    status_code: [201]
+  loop: "{{ gitlab_repos_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when:
+    - gitlab_repos_templates_project.id is defined
+    - item.id != gitlab_repos_templates_project.id
+    - (item.id | int) not in (gitlab_repos_templates_allowlist.json | default([]) | map(attribute='id') | list)
+  changed_when: true
+  no_log: true

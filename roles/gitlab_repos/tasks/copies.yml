@@ -1,0 +1,577 @@
+---
+# Copies de travail dans GitLab : GitHub fait foi, on ne touche jamais à GitHub pour ces dépôts.
+# GitLab CE n'a pas le pull mirror (Premium) : un pipeline planifié du projet outils recopie GitHub vers GitLab ;
+# toute modification faite dans GitLab sur une branche existante sera écrasée.
+
+# --- Projet outils : unique fichier sync-github.yml, job planifié de copie GitHub -> GitLab -----------------------
+
+- name: Chercher le projet outils dans GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ gitlab_repos_tools_project) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  register: gitlab_repos_tools_project_search
+  no_log: true
+
+- name: Créer le projet outils manquant (privé)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ gitlab_repos_tools_project }}"
+      path: "{{ gitlab_repos_tools_project }}"
+      namespace_id: "{{ gitlab_repos_group_id }}"
+      visibility: private
+    status_code: [201]
+  when: gitlab_repos_tools_project_search.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Relire le projet outils
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ gitlab_repos_tools_project) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  register: gitlab_repos_tools_project_read
+  no_log: true
+
+- name: Rendre privé le projet outils s'il ne l'est pas
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_tools_project_read.json.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      visibility: private
+    status_code: [200]
+  when: gitlab_repos_tools_project_read.json.visibility != 'private'
+  changed_when: true
+  no_log: true
+
+- name: Définir le contenu du pipeline de copie sync-github.yml
+  ansible.builtin.set_fact:
+    gitlab_repos_copy_ci_content: |-
+      # Copie en lecture : GitHub fait foi ; toute modification faite dans GitLab sur une branche existante sera écrasée.
+      sync:
+        # entrypoint vidé : l'image a « git » pour point d'entrée, ce qui empêcherait le runner de lancer le script
+        image:
+          name: alpine/git:v2.47.2
+          entrypoint: [""]
+        variables:
+          GIT_STRATEGY: none
+        # Planifié seulement, hôte écrit en dur : un lancement manuel avec des variables surchargées
+        # (CI_SERVER_HOST…) enverrait SYNC_TOKEN vers un autre serveur.
+        rules:
+          - if: '$CI_PIPELINE_SOURCE == "schedule"'
+        script:
+          - git clone --mirror "https://github.com/${GITHUB_REPO}.git" src.git
+          - cd src.git
+          - >-
+            GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE" git push --force --prune
+            "https://oauth2:${SYNC_TOKEN}@{{ gitlab_host }}/${CI_PROJECT_PATH}.git"
+            'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
+
+- name: Lire sync-github.yml dans le projet outils
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_tools_project_read.json.id }}/repository/files/sync-github.yml?ref=main"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  register: gitlab_repos_copy_ci_file
+  no_log: true
+
+- name: Créer sync-github.yml dans le projet outils
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_tools_project_read.json.id }}/repository/files/sync-github.yml"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      branch: main
+      content: "{{ gitlab_repos_copy_ci_content }}"
+      commit_message: "Créer le pipeline de copie depuis GitHub"
+    status_code: [201]
+  when: gitlab_repos_copy_ci_file.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Mettre à jour sync-github.yml dans le projet outils si le contenu diffère
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ gitlab_repos_tools_project_read.json.id }}/repository/files/sync-github.yml"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      branch: main
+      content: "{{ gitlab_repos_copy_ci_content }}"
+      commit_message: "Mettre à jour le pipeline de copie depuis GitHub"
+    status_code: [200]
+  when:
+    - gitlab_repos_copy_ci_file.status == 200
+    - (gitlab_repos_copy_ci_file.json.content | b64decode | trim) != (gitlab_repos_copy_ci_content | trim)
+  changed_when: true
+  no_log: true
+
+# --- Projets copies : privés dans le groupe, CI du projet outils, sans branche protégée --------------------------
+
+- name: Chercher chaque projet copie dans GitLab
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos_copies }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copies_search
+  no_log: true
+
+- name: Créer les projets copies manquants (privés)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: "{{ item.item.name }}"
+      path: "{{ item.item.name }}"
+      namespace_id: "{{ gitlab_repos_group_id }}"
+      visibility: private
+      auto_devops_enabled: false
+    status_code: [201]
+  loop: "{{ gitlab_repos_copies_search.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.status == 404
+  changed_when: true
+  no_log: true
+
+- name: Relire chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ (gitlab_repos_group ~ '/' ~ item.name) | urlencode | replace('/', '%2F') }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copies }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copies_read
+  no_log: true
+
+- name: Construire la liste des projets copies (identifiant, dépôt GitHub)
+  ansible.builtin.set_fact:
+    gitlab_repos_copy_projects: "{{ (gitlab_repos_copy_projects | default([])) + [entry] }}"
+  vars:
+    entry:
+      name: "{{ item.item.name }}"
+      github: "{{ item.item.github }}"
+      id: "{{ item.json.id }}"
+      visibility: "{{ item.json.visibility | default('') }}"
+      ci_config_path: "{{ item.json.ci_config_path | default('') }}"
+      auto_devops_enabled: "{{ item.json.auto_devops_enabled | default(false) }}"
+      variables_override_role: "{{ item.json.ci_pipeline_variables_minimum_override_role | default('') }}"
+  loop: "{{ gitlab_repos_copies_read.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: Rendre privés les projets copies qui ne le sont pas
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      visibility: private
+    status_code: [200]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: item.visibility != 'private'
+  changed_when: true
+  no_log: true
+
+# --- Import initial : la ref main du planificateur doit exister, sinon on clone le dépôt GitHub une première fois -
+
+- name: Vérifier la branche main de chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/repository/branches/main"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 404]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_main_branches
+  no_log: true
+
+- name: Retenir les copies dont la branche main manque (projet vide)
+  ansible.builtin.set_fact:
+    gitlab_repos_copy_imports: "{{ (gitlab_repos_copy_imports | default([])) + [item.item] }}"
+  loop: "{{ gitlab_repos_copy_main_branches.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  when: item.status == 404
+
+- name: Créer un dossier temporaire pour chaque copie à importer
+  ansible.builtin.tempfile:
+    state: directory
+    prefix: gitlab-repos-copy-
+  loop: "{{ gitlab_repos_copy_imports | default([]) }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_import_dirs
+
+- name: Cloner en bare chaque dépôt GitHub d'une copie à importer
+  ansible.builtin.command:
+    argv:
+      - git
+      - clone
+      - --bare
+      - "https://github.com/{{ item.item.github }}.git"
+      - "{{ item.path }}/repo.git"
+  environment:
+    GIT_ASKPASS: ""
+    GIT_TERMINAL_PROMPT: "0"
+  loop: "{{ gitlab_repos_copy_import_dirs.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  changed_when: true
+
+- name: Pousser toutes les branches de chaque copie importée vers GitLab
+  ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
+    argv:
+      - git
+      - -c
+      - core.hooksPath=/dev/null
+      - -C
+      - "{{ item.path }}/repo.git"
+      - push
+      - "https://devzone-git@{{ gitlab_host }}/{{ gitlab_repos_group }}/{{ item.item.name }}.git"
+      - --all
+  environment:
+    GIT_ASKPASS: ""
+    GIT_TERMINAL_PROMPT: "0"
+    GIT_SSL_CAINFO: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_import_dirs.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  changed_when: true
+
+- name: Pousser tous les tags de chaque copie importée vers GitLab
+  ansible.builtin.command:
+    # Hooks désactivés pour ce clone bare d'import seulement : il transfère tel quel un historique déjà publié
+    # sur GitHub, et le pre-push global de repowarden exige un dossier de travail (absent en bare).
+    argv:
+      - git
+      - -c
+      - core.hooksPath=/dev/null
+      - -C
+      - "{{ item.path }}/repo.git"
+      - push
+      - "https://devzone-git@{{ gitlab_host }}/{{ gitlab_repos_group }}/{{ item.item.name }}.git"
+      - --tags
+  environment:
+    GIT_ASKPASS: ""
+    GIT_TERMINAL_PROMPT: "0"
+    GIT_SSL_CAINFO: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_import_dirs.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+  changed_when: true
+
+- name: Supprimer les dossiers temporaires d'import des copies
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: absent
+  loop: "{{ gitlab_repos_copy_import_dirs.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# --- Configuration des projets copies : CI du projet outils, Auto DevOps désactivé, branches déprotégées --------
+
+- name: Définir le fichier CI des projets copies sur celui du projet outils
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      ci_config_path: "sync-github.yml@{{ gitlab_repos_group }}/{{ gitlab_repos_tools_project }}"
+    status_code: [200]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: >-
+    item.ci_config_path != ('sync-github.yml@' ~ gitlab_repos_group ~ '/' ~ gitlab_repos_tools_project)
+  changed_when: true
+  no_log: true
+
+# Personne ne peut surcharger les variables d'un pipeline : sinon SYNC_TOKEN pourrait être détourné.
+- name: Verrouiller les réglages CI des projets copies (Auto DevOps, surcharge de variables)
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}"
+    method: PUT
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      auto_devops_enabled: false
+      ci_pipeline_variables_minimum_override_role: no_one_allowed
+    status_code: [200]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  when: (item.auto_devops_enabled | bool) or item.variables_override_role != 'no_one_allowed'
+  changed_when: true
+  no_log: true
+
+- name: Lister les branches protégées de chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/protected_branches?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_protected_branches
+  no_log: true
+
+- name: Déprotéger toutes les branches des projets copies pour le push --force
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.0.item.id }}/protected_branches/{{ item.1.name | urlencode | replace('/', '%2F') }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_copy_protected_branches.results | subelements('json') }}"
+  loop_control:
+    label: "{{ item.0.item.name }} {{ item.1.name }}"
+  changed_when: true
+  no_log: true
+
+# --- Jeton de projet et variables CI : SYNC_TOKEN masqué, GITHUB_REPO non masqué ---------------------------------
+
+- name: Lister les jetons d'accès de chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/access_tokens?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_tokens
+  no_log: true
+
+# Developer (30) suffit : aucune branche des copies n'est protégée. Un ancien jeton plus puissant est révoqué.
+- name: Révoquer les jetons « sync-github » actifs d'un niveau autre que Developer
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.0.item.id }}/access_tokens/{{ item.1.id }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_copy_tokens.results | subelements('json') }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  when:
+    - item.1.name == 'sync-github'
+    - item.1.active | bool
+    - (item.1.access_level | int) != 30
+  changed_when: true
+  no_log: true
+
+- name: Créer le jeton de projet « sync-github » s'il n'existe pas de jeton actif Developer de ce nom
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/access_tokens"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      name: sync-github
+      scopes: [write_repository]
+      access_level: 30
+      expires_at: "{{ '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 364 * 86400) }}"
+    status_code: [201]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    gitlab_repos_copy_active_tokens: >-
+      {{ (gitlab_repos_copy_tokens.results
+          | selectattr('item.id', 'equalto', item.id) | first).json | default([])
+         | selectattr('name', 'equalto', 'sync-github')
+         | selectattr('active', 'equalto', true)
+         | selectattr('access_level', 'equalto', 30) | list }}
+  when: gitlab_repos_copy_active_tokens | length == 0
+  register: gitlab_repos_copy_tokens_created
+  changed_when: true
+  no_log: true
+
+- name: Lire les variables CI/CD de chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/variables?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_variables
+  no_log: true
+
+- name: Créer ou mettre à jour la variable SYNC_TOKEN avec le jeton qui vient d'être créé
+  ansible.builtin.uri:
+    url: >-
+      https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/variables{{
+        '/SYNC_TOKEN' if gitlab_repos_copy_sync_var | length > 0 else '' }}
+    method: "{{ 'PUT' if gitlab_repos_copy_sync_var | length > 0 else 'POST' }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      key: SYNC_TOKEN
+      value: "{{ item.json.token }}"
+      masked: true
+      protected: false
+      raw: true
+      variable_type: env_var
+    status_code: [200, 201]
+  loop: "{{ gitlab_repos_copy_tokens_created.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name if item.item is defined else item }}"
+  vars:
+    gitlab_repos_copy_vars: >-
+      {{ (gitlab_repos_copy_variables.results
+          | selectattr('item.id', 'equalto', item.item.id) | first).json | default([]) }}
+    gitlab_repos_copy_sync_var: >-
+      {{ gitlab_repos_copy_vars | selectattr('key', 'equalto', 'SYNC_TOKEN') | list }}
+  when:
+    - not (item.skipped | default(false))
+    - item.json is defined
+    - item.json.token is defined
+  changed_when: true
+  no_log: true
+
+- name: Signaler un jeton actif « sync-github » sans variable SYNC_TOKEN
+  ansible.builtin.debug:
+    msg: >-
+      Projet copie {{ item.name }} : le jeton actif « sync-github » existe mais la variable SYNC_TOKEN manque.
+      Révoquer ce jeton dans GitLab puis relancer migrate-gitlab.yml pour le recréer avec sa variable.
+  loop: "{{ gitlab_repos_copy_projects }}"
+  vars:
+    gitlab_repos_copy_project_tokens: >-
+      {{ (gitlab_repos_copy_tokens.results
+          | selectattr('item.id', 'equalto', item.id) | first).json | default([]) }}
+    gitlab_repos_copy_active_tokens: >-
+      {{ gitlab_repos_copy_project_tokens | selectattr('name', 'equalto', 'sync-github')
+         | selectattr('active', 'equalto', true) | list }}
+    gitlab_repos_copy_project_vars: >-
+      {{ (gitlab_repos_copy_variables.results
+          | selectattr('item.id', 'equalto', item.id) | first).json | default([]) }}
+    gitlab_repos_copy_sync_var: >-
+      {{ gitlab_repos_copy_project_vars | selectattr('key', 'equalto', 'SYNC_TOKEN') | list }}
+  when:
+    - gitlab_repos_copy_active_tokens | length > 0
+    - gitlab_repos_copy_sync_var | length == 0
+
+- name: Créer ou mettre à jour la variable GITHUB_REPO (non masquée)
+  ansible.builtin.uri:
+    url: >-
+      https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/variables{{
+        '/GITHUB_REPO' if gitlab_repos_copy_github_var | length > 0 else '' }}
+    method: "{{ 'PUT' if gitlab_repos_copy_github_var | length > 0 else 'POST' }}"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      key: GITHUB_REPO
+      value: "{{ item.github }}"
+      masked: false
+      protected: false
+      raw: true
+      variable_type: env_var
+    status_code: [200, 201]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    gitlab_repos_copy_project_vars: >-
+      {{ (gitlab_repos_copy_variables.results
+          | selectattr('item.id', 'equalto', item.id) | first).json | default([]) }}
+    gitlab_repos_copy_github_var: >-
+      {{ gitlab_repos_copy_project_vars | selectattr('key', 'equalto', 'GITHUB_REPO') | list }}
+  when: >-
+    gitlab_repos_copy_github_var | length == 0
+    or gitlab_repos_copy_github_var[0].value != item.github
+    or (gitlab_repos_copy_github_var[0].masked | default(false) | bool)
+    or (gitlab_repos_copy_github_var[0].protected | default(false) | bool)
+  changed_when: true
+  no_log: true
+
+# --- Planification horaire du pipeline de copie, lancée une première fois à sa création --------------------------
+
+- name: Lister les planifications de pipeline de chaque projet copie
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/pipeline_schedules?per_page=100"
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  register: gitlab_repos_copy_schedules
+  no_log: true
+
+- name: Créer la planification de pipeline « sync-github » si elle est absente
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/pipeline_schedules"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    body_format: json
+    body:
+      description: sync-github
+      cron: "{{ gitlab_repos_copy_schedule }}"
+      ref: main
+      active: true
+    status_code: [201]
+  loop: "{{ gitlab_repos_copy_projects }}"
+  loop_control:
+    label: "{{ item.name }}"
+  vars:
+    gitlab_repos_copy_project_schedules: >-
+      {{ (gitlab_repos_copy_schedules.results
+          | selectattr('item.id', 'equalto', item.id) | first).json | default([]) }}
+    gitlab_repos_copy_existing_schedule: >-
+      {{ gitlab_repos_copy_project_schedules | selectattr('description', 'equalto', 'sync-github') | list }}
+  when: gitlab_repos_copy_existing_schedule | length == 0
+  register: gitlab_repos_copy_schedules_created
+  changed_when: true
+  no_log: true
+
+- name: Lancer une première exécution des planifications qui viennent d'être créées
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}/pipeline_schedules/{{ item.json.id }}/play"
+    method: POST
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [200, 201, 204]
+  loop: "{{ gitlab_repos_copy_schedules_created.results | default([]) }}"
+  loop_control:
+    label: "{{ item.item.name if item.item is defined else item }}"
+  when:
+    - not (item.skipped | default(false))
+    - item.json is defined
+    - item.json.id is defined
+  changed_when: true
+  no_log: true

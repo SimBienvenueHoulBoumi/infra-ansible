@@ -8,6 +8,8 @@
     namespace: "{{ nexus_namespace }}"
     name: nexus-0
     wait: true
+    # 120 s par défaut : dépassé pendant une reconstruction (VM chargée, arrêt de Nexus lent), cas du 17/12
+    wait_timeout: 300
   listen: redémarrer nexus
 
 - name: Attendre que Nexus soit de nouveau prêt

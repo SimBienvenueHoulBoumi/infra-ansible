@@ -1,0 +1,29 @@
+---
+# Migration ponctuelle des dépôts privés GitHub vers le GitLab devzone : à lancer une fois, puis à oublier.
+#   ansible-playbook migrate-gitlab.yml
+# Le rôle n'est plus dans site.yml (la migration est un événement, pas un état du poste). Relancer ce playbook
+# seulement pour renouveler le jeton de push du poste, qui expire après 364 jours ; les autres étapes sont idempotentes.
+# Les dépôts et leur propriétaire sont des données personnelles, hors inventaire : vars/migration-gitlab.yml.
+- name: Migrer les dépôts privés vers GitLab (une fois)
+  hosts: devzone
+  vars_files:
+    - "{{ playbook_dir }}/vars/migration-gitlab.yml"
+  pre_tasks:
+    - name: Charger les variables de la plateforme (Darwin ou Linux)
+      ansible.builtin.include_vars: "{{ playbook_dir }}/vars/platform/{{ ansible_facts['system'] }}.yml"
+      tags: [always]
+    - name: Vérifier les variables nécessaires à la migration
+      ansible.builtin.assert:
+        that:
+          - gitlab_host | length > 0
+          - gitlab_repos | length > 0
+          - certs_ca_file is exists
+        fail_msg: >-
+          Migration impossible : renseigner gitlab_host dans l'inventaire et gitlab_repos dans
+          vars/migration-gitlab.yml, et poser la CA locale (certs_ca_file) avec
+          `ansible-playbook site.yml --tags certs`.
+        quiet: true
+      tags: [always]
+  roles:
+    - role: gitlab_repos
+      tags: [gitlab_repos]

@@ -14,6 +14,12 @@
       ansible.builtin.import_role:
         name: sudo_guard
 
+    # Arrêt avant destruction : évite qu'un agent (healthcheck/sonde cluster) ne relance le cluster pendant le reset.
+    - name: Arrêter les agents devzone avant la suppression du cluster
+      ansible.builtin.import_role:
+        name: processes
+        tasks_from: stop
+
     - name: Supprimer le cluster et les profils minikube
       ansible.builtin.import_role:
         name: minikube
