@@ -64,14 +64,16 @@
           entrypoint: [""]
         variables:
           GIT_STRATEGY: none
+        # Planifié seulement, hôte écrit en dur : un lancement manuel avec des variables surchargées
+        # (CI_SERVER_HOST…) enverrait SYNC_TOKEN vers un autre serveur.
         rules:
-          - if: '$CI_PIPELINE_SOURCE == "schedule" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api"'
+          - if: '$CI_PIPELINE_SOURCE == "schedule"'
         script:
           - git clone --mirror "https://github.com/${GITHUB_REPO}.git" src.git
           - cd src.git
           - >-
             GIT_SSL_CAINFO="$CI_SERVER_TLS_CA_FILE" git push --force --prune
-            "https://oauth2:${SYNC_TOKEN}@${CI_SERVER_HOST}:${CI_SERVER_PORT}/${CI_PROJECT_PATH}.git"
+            "https://oauth2:${SYNC_TOKEN}@{{ gitlab_host }}/${CI_PROJECT_PATH}.git"
             'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*'
 
 - name: Lire sync-github.yml dans le projet outils
@@ -174,6 +176,7 @@
       visibility: "{{ item.json.visibility | default('') }}"
       ci_config_path: "{{ item.json.ci_config_path | default('') }}"
       auto_devops_enabled: "{{ item.json.auto_devops_enabled | default(false) }}"
+      variables_override_role: "{{ item.json.ci_pipeline_variables_minimum_override_role | default('') }}"
   loop: "{{ gitlab_repos_copies_read.results }}"
   loop_control:
     label: "{{ item.item.name }}"
@@ -314,7 +317,8 @@
   changed_when: true
   no_log: true
 
-- name: Désactiver Auto DevOps sur les projets copies
+# Personne ne peut surcharger les variables d'un pipeline : sinon SYNC_TOKEN pourrait être détourné.
+- name: Verrouiller les réglages CI des projets copies (Auto DevOps, surcharge de variables)
   ansible.builtin.uri:
     url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}"
     method: PUT
@@ -323,11 +327,12 @@
     body_format: json
     body:
       auto_devops_enabled: false
+      ci_pipeline_variables_minimum_override_role: no_one_allowed
     status_code: [200]
   loop: "{{ gitlab_repos_copy_projects }}"
   loop_control:
     label: "{{ item.name }}"
-  when: item.auto_devops_enabled | bool
+  when: (item.auto_devops_enabled | bool) or item.variables_override_role != 'no_one_allowed'
   changed_when: true
   no_log: true
 
@@ -368,7 +373,25 @@
   register: gitlab_repos_copy_tokens
   no_log: true
 
-- name: Créer le jeton de projet « sync-github » s'il n'existe pas de jeton actif de ce nom
+# Developer (30) suffit : aucune branche des copies n'est protégée. Un ancien jeton plus puissant est révoqué.
+- name: Révoquer les jetons « sync-github » actifs d'un niveau autre que Developer
+  ansible.builtin.uri:
+    url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.0.item.id }}/access_tokens/{{ item.1.id }}"
+    method: DELETE
+    headers: { PRIVATE-TOKEN: "{{ gitlab_api_token }}" }
+    ca_path: "{{ certs_ca_file }}"
+    status_code: [204]
+  loop: "{{ gitlab_repos_copy_tokens.results | subelements('json') }}"
+  loop_control:
+    label: "{{ item.0.item.name }}"
+  when:
+    - item.1.name == 'sync-github'
+    - item.1.active | bool
+    - (item.1.access_level | int) != 30
+  changed_when: true
+  no_log: true
+
+- name: Créer le jeton de projet « sync-github » s'il n'existe pas de jeton actif Developer de ce nom
   ansible.builtin.uri:
     url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.id }}/access_tokens"
     method: POST
@@ -378,7 +401,7 @@
     body:
       name: sync-github
       scopes: [write_repository]
-      access_level: 40
+      access_level: 30
       expires_at: "{{ '%Y-%m-%d' | strftime((ansible_date_time.epoch | int) + 364 * 86400) }}"
     status_code: [201]
   loop: "{{ gitlab_repos_copy_projects }}"
@@ -389,7 +412,8 @@
       {{ (gitlab_repos_copy_tokens.results
           | selectattr('item.id', 'equalto', item.id) | first).json | default([])
          | selectattr('name', 'equalto', 'sync-github')
-         | selectattr('active', 'equalto', true) | list }}
+         | selectattr('active', 'equalto', true)
+         | selectattr('access_level', 'equalto', 30) | list }}
   when: gitlab_repos_copy_active_tokens | length == 0
   register: gitlab_repos_copy_tokens_created
   changed_when: true
