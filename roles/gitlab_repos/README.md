@@ -10,7 +10,7 @@ playbook : un GitLab installé par `site.yml` est seulement configuré, sans ces
 
 - Groupe et projets créés s'ils manquent. La recherche de projet échappe le `/` du chemin en `%2F`
   (`urlencode` de Jinja ne l'encode pas).
-- Branche par défaut `develop` fixée après l'import (branches relues une seule fois pour l'import, l'activation
+- Branche par défaut `main` (`gitlab_repos_default_branch` : versions stables ; `develop` = intégration) fixée après l'import (branches relues une seule fois pour l'import, l'activation
   des miroirs et ce réglage), uniquement si la branche existe dans le projet et si le défaut diffère.
 - Push mirror SSH : créé s'il manque avec `auth_method: ssh_public_key`, `enabled: false`,
   `only_protected_branches: false`, `keep_divergent_refs: false`. L'ancien miroir HTTPS est supprimé. La clé publique

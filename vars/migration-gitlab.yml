@@ -2,6 +2,8 @@
 # Données personnelles de migration : jamais chargées par site.yml, seulement par migrate-gitlab.yml.
 # Un GitLab installé par site.yml est seulement configuré, sans ces dépôts personnels.
 gitlab_repos_group: devzone
+# Branche principale des projets (versions stables) ; develop est la branche d'intégration.
+gitlab_repos_default_branch: main
 gitlab_repos:
   - { name: devzone-probes, github: SimBienvenueHoulBoumi/devzone-probes }
   - { name: devzone-agent, github: SimBienvenueHoulBoumi/devzone-agent }

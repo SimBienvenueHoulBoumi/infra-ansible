@@ -31,7 +31,7 @@ la PR correspondante comme fusionnée.
      jamais par `site.yml`).
    - groupe `devzone` (privé) ; projets privés `devzone-probes`, `devzone-agent`, `devzone-org-operator`
      (liste `gitlab_repos` dans `vars/migration-gitlab.yml` : nom + dépôt GitHub `owner/repo`), branche par défaut
-     `develop` fixée après l'import si la branche existe et diffère du défaut (lecture des branches après import
+     `main` (`gitlab_repos_default_branch`, branche des versions stables ; `develop` = intégration) fixée après l'import si la branche existe et diffère du défaut (lecture des branches après import
      réutilisée) ;
      la recherche de projet échappe le `/` du chemin en `%2F` (`urlencode` de Jinja n'encode pas `/`) ;
    - push mirror SSH `ssh://git@github.com/<owner>/<repo>.git`, `auth_method: ssh_public_key`,

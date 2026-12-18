@@ -567,7 +567,8 @@
   register: gitlab_repos_branches_after_import
   no_log: true
 
-- name: Définir la branche par défaut sur develop (seulement si la branche existe après l'import)
+# main est la branche principale (versions stables, flux develop → main) ; develop reste la branche d'intégration.
+- name: Définir la branche par défaut (seulement si la branche existe après l'import)
   ansible.builtin.uri:
     url: "https://{{ gitlab_host }}/api/v4/projects/{{ item.item.id }}"
     method: PUT
@@ -575,15 +576,15 @@
     ca_path: "{{ certs_ca_file }}"
     body_format: json
     body:
-      default_branch: develop
+      default_branch: "{{ gitlab_repos_default_branch }}"
     status_code: [200]
   loop: "{{ gitlab_repos_branches_after_import.results }}"
   loop_control:
     label: "{{ item.item.name }}"
   when:
     - item.status == 200
-    - item.json | selectattr('name', 'equalto', 'develop') | list | length > 0
-    - item.item.default_branch != 'develop'
+    - item.json | selectattr('name', 'equalto', gitlab_repos_default_branch) | list | length > 0
+    - item.item.default_branch != gitlab_repos_default_branch
   changed_when: true
   no_log: true
 
